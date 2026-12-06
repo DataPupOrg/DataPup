@@ -208,6 +208,10 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const executeQuery = async () => {
     try {
       setIsLoading(true)
+      setSelectedRows(new Set())
+      setEditedCells(new Map())
+      setDeletedRows(new Set())
+      setClonedRows(new Map())
       const startTime = Date.now()
 
       const sessionId = uuidv4()
