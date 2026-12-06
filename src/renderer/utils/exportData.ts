@@ -4,16 +4,7 @@ export function exportToCSV(data: any[], filename: string = 'export.csv') {
     return
   }
 
-  // Get headers from the first row
-  const headers = Object.keys(data[0])
-
-  // Create CSV content
-  const csvContent = [
-    // Headers
-    headers.map((header) => escapeCSVValue(header)).join(','),
-    // Data rows
-    ...data.map((row) => headers.map((header) => escapeCSVValue(row[header])).join(','))
-  ].join('\n')
+  const csvContent = toCSV(data)
 
   // Create blob and download
   downloadFile(csvContent, filename, 'text/csv')
@@ -48,7 +39,7 @@ export function exportToSQL(
       if (value === null || value === undefined) return 'NULL'
       if (typeof value === 'number') return value
       if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE'
-      return `'${escapeSQL(String(value))}'`
+      return `'${escapeSQL(formatValue(value))}'`
     })
 
     return `INSERT INTO ${tableName} (${headers.join(', ')}) VALUES (${values.join(', ')});`
@@ -58,14 +49,27 @@ export function exportToSQL(
   downloadFile(sqlContent, filename, 'text/plain')
 }
 
+export function toCSV(data: any[]): string {
+  const headers = Object.keys(data[0])
+
+  return [
+    headers.map((header) => escapeCSVValue(header)).join(','),
+    ...data.map((row) => headers.map((header) => escapeCSVValue(row[header])).join(','))
+  ].join('\n')
+}
+
+function formatValue(value: any): string {
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
 function escapeCSVValue(value: any): string {
   if (value === null || value === undefined) return ''
 
-  const stringValue = String(value)
+  const stringValue = formatValue(value)
 
-  // If the value contains comma, newline, or quotes, wrap it in quotes
-  if (stringValue.includes(',') || stringValue.includes('\n') || stringValue.includes('"')) {
-    // Escape quotes by doubling them
+  if (/[",\r\n]/.test(stringValue)) {
     return `"${stringValue.replace(/"/g, '""')}"`
   }
 
