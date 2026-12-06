@@ -157,7 +157,6 @@ class PostgreSQLManager extends BaseDatabaseManager {
 
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
-      console.log('Connection not found or not connected:', connection)
       throw new Error('No active PostgreSQL connection')
     }
 
