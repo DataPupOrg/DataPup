@@ -116,10 +116,10 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     loadTableSchema()
   }, [connectionId, database, tableName])
 
-  // Execute query when component mounts, filters change, or pagination changes
+  // Execute query when component mounts, or filters, sorting or pagination change
   useEffect(() => {
     executeQuery()
-  }, [connectionId, database, tableName, currentPage, pageSize, validFilters])
+  }, [connectionId, database, tableName, currentPage, pageSize, validFilters, sortConfig])
 
   // Handle keyboard shortcuts
   useEffect(() => {
@@ -221,6 +221,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
           database,
           table: tableName,
           filters: validFilters,
+          orderBy: sortConfig,
           limit: pageSize,
           offset: (currentPage - 1) * pageSize
         },
@@ -595,7 +596,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     }
 
     setSortConfig(newSortConfig)
-    // TODO: Apply sorting to query
+    setCurrentPage(1)
   }
 
   const formatResult = (data: any[], result?: QueryResult) => {
