@@ -1,7 +1,8 @@
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
 import { join } from 'path'
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs'
-import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'crypto'
+import { createHash } from 'crypto'
+import { createPasswordCipher } from './passwordCipher'
 
 interface DatabaseConnection {
   id: string
@@ -35,15 +36,13 @@ interface EncryptedConnection {
 
 class SecureStorage {
   private storagePath: string
-  private encryptionKey: string
+  private cipher: ReturnType<typeof createPasswordCipher>
 
   constructor() {
     // Use app-specific user data directory
     this.storagePath = join(app.getPath('userData'), 'connections.json')
 
-    // Generate a machine-specific encryption key
-    // In production, you might want to use the system keychain
-    this.encryptionKey = this.generateEncryptionKey()
+    this.cipher = createPasswordCipher(this.generateEncryptionKey(), safeStorage)
 
     // Ensure the directory exists
     const dir = join(app.getPath('userData'))
@@ -63,24 +62,51 @@ class SecureStorage {
   }
 
   private encrypt(text: string): string {
-    const iv = randomBytes(16)
-    const cipher = createCipheriv('aes-256-cbc', Buffer.from(this.encryptionKey.slice(0, 32)), iv)
-    let encrypted = cipher.update(text, 'utf8', 'hex')
-    encrypted += cipher.final('hex')
-    return iv.toString('hex') + ':' + encrypted
+    return this.cipher.encrypt(text)
   }
 
   private decrypt(encryptedText: string): string {
-    const [ivHex, encrypted] = encryptedText.split(':')
-    const iv = Buffer.from(ivHex, 'hex')
-    const decipher = createDecipheriv(
-      'aes-256-cbc',
-      Buffer.from(this.encryptionKey.slice(0, 32)),
-      iv
-    )
-    let decrypted = decipher.update(encrypted, 'hex', 'utf8')
-    decrypted += decipher.final('utf8')
-    return decrypted
+    return this.cipher.decrypt(encryptedText)
+  }
+
+  /**
+   * Re-encrypt values still in the legacy format with the OS keychain.
+   * Must run after the app is ready. Values that cannot be decrypted are
+   * left untouched.
+   */
+  migrateLegacyValues(): void {
+    if (!safeStorage.isEncryptionAvailable()) return
+
+    const reencrypt = (value: string): string => {
+      if (!this.cipher.isLegacy(value)) return value
+      try {
+        return this.cipher.encrypt(this.cipher.decrypt(value))
+      } catch {
+        return value
+      }
+    }
+
+    try {
+      const connections = this.loadConnections()
+      const migrated = connections.map((conn) => ({
+        ...conn,
+        encryptedPassword: reencrypt(conn.encryptedPassword)
+      }))
+      if (migrated.some((conn, i) => conn.encryptedPassword !== connections[i].encryptedPassword)) {
+        this.saveConnections(migrated)
+      }
+
+      const genericPath = this.getGenericStoragePath()
+      if (existsSync(genericPath)) {
+        const stored: Record<string, string> = JSON.parse(readFileSync(genericPath, 'utf8'))
+        const entries = Object.entries(stored).map(([key, value]) => [key, reencrypt(value)])
+        if (entries.some(([key, value]) => value !== stored[key])) {
+          writeFileSync(genericPath, JSON.stringify(Object.fromEntries(entries), null, 2), 'utf8')
+        }
+      }
+    } catch (error) {
+      console.error('Error migrating stored secrets:', error)
+    }
   }
 
   private loadConnections(): EncryptedConnection[] {
