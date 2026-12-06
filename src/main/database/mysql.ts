@@ -466,32 +466,37 @@ class MySQLManager extends BaseDatabaseManager {
           let sql = ''
           let params: any[] = []
 
+          const table = operation.database
+            ? `${this.escapeIdentifier(operation.database)}.${this.escapeIdentifier(operation.table)}`
+            : this.escapeIdentifier(operation.table)
+          const where = operation.primaryKey || operation.where || {}
+
           switch (operation.type) {
             case 'insert':
               const columns = Object.keys(operation.data || {})
               const values = Object.values(operation.data || {})
-              sql = `INSERT INTO ${this.escapeIdentifier(operation.table)} (${columns.map((c) => this.escapeIdentifier(c)).join(', ')}) VALUES (${values.map(() => '?').join(', ')})`
+              sql = `INSERT INTO ${table} (${columns.map((c) => this.escapeIdentifier(c)).join(', ')}) VALUES (${values.map(() => '?').join(', ')})`
               params = values
               break
             case 'update':
-              const setClause = Object.keys(operation.updates || {})
+              const setClause = Object.keys(operation.data || {})
                 .map((key) => `${this.escapeIdentifier(key)} = ?`)
                 .join(', ')
-              const whereClause = Object.keys(operation.where || {})
+              const whereClause = Object.keys(where)
                 .map((key) => `${this.escapeIdentifier(key)} = ?`)
                 .join(' AND ')
-              sql = `UPDATE ${this.escapeIdentifier(operation.table)} SET ${setClause} WHERE ${whereClause}`
+              sql = `UPDATE ${table} SET ${setClause} WHERE ${whereClause}`
               params = [
-                ...Object.values(operation.updates || {}),
-                ...Object.values(operation.where || {})
+                ...Object.values(operation.data || {}),
+                ...Object.values(where)
               ]
               break
             case 'delete':
-              const deleteWhereClause = Object.keys(operation.where || {})
+              const deleteWhereClause = Object.keys(where)
                 .map((key) => `${this.escapeIdentifier(key)} = ?`)
                 .join(' AND ')
-              sql = `DELETE FROM ${this.escapeIdentifier(operation.table)} WHERE ${deleteWhereClause}`
-              params = Object.values(operation.where || {})
+              sql = `DELETE FROM ${table} WHERE ${deleteWhereClause}`
+              params = Object.values(where)
               break
           }
 
