@@ -126,15 +126,13 @@ ipcMain.handle('db:connect', async (_, connectionConfig) => {
       lastUsed: new Date().toISOString()
     }
 
-    // Save connection securely if requested
-    if (connectionConfig.saveConnection !== false) {
-      secureStorage.saveConnection(connection)
-    }
-
-    // Connect to the actual database
     const dbResult = await databaseManager.connect(connectionConfig as DatabaseConfig, connectionId)
 
     if (dbResult.success) {
+      if (connectionConfig.saveConnection !== false) {
+        secureStorage.saveConnection(connection)
+      }
+
       return {
         success: true,
         message: dbResult.message,
