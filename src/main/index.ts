@@ -70,7 +70,7 @@ app.whenReady().then(() => {
   })
 
   restrictPermissions()
-  secureStorage.migrateLegacyValues()
+  secureStorage.migrateStoredSecrets()
 
   createWindow()
 
@@ -89,10 +89,22 @@ function describeAddress({ host, port }: { host: string; port: number }): string
   return port ? `${host}:${port}` : host
 }
 
+// Saved passwords stay in the main process. The renderer names the saved
+// connection, and any field it sends replaces the saved one.
+function withSavedDetails({ savedId, ...changes }: any): any {
+  if (!savedId) return changes
+
+  const saved = secureStorage.getConnection(savedId)
+  if (!saved) throw new Error('The saved details are missing. Edit the connection to add them.')
+  return { ...saved, ...changes, password: changes.password || saved.password }
+}
+
 // IPC handlers for database operations
 ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
   try {
-    const result = await databaseManager.testConnection(connectionConfig as DatabaseConfig)
+    const result = await databaseManager.testConnection(
+      withSavedDetails(connectionConfig) as DatabaseConfig
+    )
     return result
   } catch (error) {
     console.error('Test connection error:', error)
@@ -104,8 +116,10 @@ ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
   }
 })
 
-ipcMain.handle('db:connect', async (_, connectionConfig) => {
+ipcMain.handle('db:connect', async (_, request) => {
   try {
+    const connectionConfig = withSavedDetails(request)
+
     // Generate a unique ID for the connection
     const connectionId = `conn_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
 
@@ -122,6 +136,7 @@ ipcMain.handle('db:connect', async (_, connectionConfig) => {
       username: connectionConfig.username,
       password: connectionConfig.password,
       secure: connectionConfig.secure,
+      allowSelfSigned: connectionConfig.allowSelfSigned,
       readonly: connectionConfig.readonly,
       createdAt: new Date().toISOString(),
       lastUsed: new Date().toISOString()
@@ -185,7 +200,7 @@ function recordQuery(
   const connectionInfo = databaseManager.getConnectionInfo(connectionId)
   if (!connectionInfo) return
 
-  const savedConnection = secureStorage.getConnection(connectionId)
+  const savedConnection = secureStorage.listConnections().find(({ id }) => id === connectionId)
   queryHistoryService.addQueryToHistory({
     connectionId,
     connectionType: connectionInfo.type,
@@ -263,16 +278,6 @@ ipcMain.handle('connections:getAll', async () => {
   } catch (error) {
     console.error('Error getting connections:', error)
     return { success: false, connections: [] }
-  }
-})
-
-ipcMain.handle('connections:getById', async (_, id: string) => {
-  try {
-    const connection = secureStorage.getConnection(id)
-    return { success: true, connection }
-  } catch (error) {
-    console.error('Error getting connection:', error)
-    return { success: false, connection: null }
   }
 })
 
@@ -457,15 +462,9 @@ ipcMain.handle('ai:explainResult', (_, request) => aiAgent.explainResult(request
 ipcMain.handle('ai:cancel', (_, requestId: string) => aiAgent.cancel(requestId))
 
 // IPC handlers for secure storage
-ipcMain.handle('secureStorage:get', async (_, key: string) => {
-  try {
-    const value = secureStorage.get(key)
-    return { success: true, value }
-  } catch (error) {
-    console.error('Error getting from secure storage:', error)
-    return { success: false, value: null }
-  }
-})
+ipcMain.handle('secureStorage:has', (_, key: string) => secureStorage.has(key))
+
+ipcMain.handle('secureStorage:hasKeychain', () => secureStorage.hasKeychain())
 
 ipcMain.handle('secureStorage:set', async (_, key: string, value: string) => {
   try {

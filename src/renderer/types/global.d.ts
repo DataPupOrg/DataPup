@@ -127,7 +127,6 @@ declare global {
       }
       connections: {
         getAll: () => Promise<{ success: boolean; connections: any[] }>
-        getById: (id: string) => Promise<{ success: boolean; connection: any | null }>
         delete: (id: string) => Promise<{ success: boolean }>
         updateLastUsed: (id: string) => Promise<{ success: boolean }>
         update: (id: string, updates: any) => Promise<{ success: boolean; message?: string }>
@@ -153,7 +152,8 @@ declare global {
       }
       on: (channel: string, callback: (event: any, ...args: any[]) => void) => () => void
       secureStorage: {
-        get: (key: string) => Promise<{ success: boolean; value: string | null }>
+        has: (key: string) => Promise<boolean>
+        hasKeychain: () => Promise<boolean>
         set: (key: string, value: string) => Promise<{ success: boolean }>
         delete: (key: string) => Promise<{ success: boolean }>
       }

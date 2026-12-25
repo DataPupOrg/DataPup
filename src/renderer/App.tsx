@@ -51,13 +51,7 @@ function App() {
   ) => {
     setAttempt({ connection, action, status: 'running' })
     try {
-      const { connection: saved } = await window.api.connections.getById(connection.id)
-      if (!saved) throw new Error('The saved details are missing. Edit the connection to add them.')
-
-      const result = await run({
-        ...saved,
-        readonly: connection.readonly || saved.readonly
-      })
+      const result = await run({ savedId: connection.id })
       if (!result.success) throw new Error(result.error || result.message)
       setAttempt(action === 'test' ? { connection, action, status: 'worked' } : null)
     } catch (error) {

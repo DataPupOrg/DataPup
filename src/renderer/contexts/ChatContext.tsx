@@ -117,10 +117,8 @@ export function ChatProvider({
     let current = true
     setKeyStatus('checking')
     window.api.secureStorage
-      .get(`ai-api-key-${provider}`)
-      .then(
-        (result) => current && setKeyStatus(result.success && result.value ? 'ready' : 'missing')
-      )
+      .has(`ai-api-key-${provider}`)
+      .then((hasKey) => current && setKeyStatus(hasKey ? 'ready' : 'missing'))
       .catch(() => current && setKeyStatus('missing'))
     return () => {
       current = false

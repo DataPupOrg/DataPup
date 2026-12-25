@@ -64,7 +64,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
         database: config.database,
         user: config.username,
         password: config.password,
-        ssl: config.ssl || config.secure || false,
+        ssl: (config.ssl || config.secure) && { rejectUnauthorized: !config.allowSelfSigned },
         connectionTimeoutMillis: config.timeout || 30000,
         query_timeout: 300000 // 5 minutes query timeout
       }

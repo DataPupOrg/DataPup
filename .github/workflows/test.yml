@@ -16,8 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # better-sqlite3 is built for Electron by postinstall, which the tests do not need
-      - run: npm install --ignore-scripts
+      # postinstall downloads Electron, which the tests do not need
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

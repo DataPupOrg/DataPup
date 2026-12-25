@@ -1,5 +1,5 @@
 import { createCipheriv, createHash } from 'crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -114,7 +114,7 @@ describe('key-value storage', () => {
   })
 })
 
-describe('migrateLegacyValues', () => {
+describe('migrateStoredSecrets', () => {
   beforeEach(() => {
     const { password, ...rest } = connection
     writeStored('connections.json', [{ ...rest, encryptedPassword: encryptAsReleased(password) }])
@@ -123,7 +123,7 @@ describe('migrateLegacyValues', () => {
 
   it('moves secrets saved by the released app into the keychain', () => {
     keychain.available = true
-    storage.migrateLegacyValues()
+    storage.migrateStoredSecrets()
 
     expect(readStored('connections.json')[0].encryptedPassword).toMatch(/^safe:/)
     expect(readStored('generic-storage.json')['ai-api-key-openai']).toMatch(/^safe:/)
@@ -131,11 +131,28 @@ describe('migrateLegacyValues', () => {
     expect(storage.get('ai-api-key-openai')).toBe('sk-123')
   })
 
-  it('leaves secrets readable when there is no keychain', () => {
-    const before = readStored('connections.json')
-    storage.migrateLegacyValues()
+  it('moves them to a private local key when there is no keychain', () => {
+    storage.migrateStoredSecrets()
 
-    expect(readStored('connections.json')).toEqual(before)
+    expect(readStored('connections.json')[0].encryptedPassword).toMatch(/^local:/)
     expect(storage.getConnection('c1')).toEqual(connection)
+    expect(statSync(join(paths.userData, 'local.key')).mode & 0o077).toBe(0)
+  })
+
+  it('moves locally encrypted secrets into a keychain that appears later', () => {
+    storage.migrateStoredSecrets()
+    keychain.available = true
+    storage.migrateStoredSecrets()
+
+    expect(readStored('connections.json')[0].encryptedPassword).toMatch(/^safe:/)
+    expect(storage.getConnection('c1')).toEqual(connection)
+  })
+
+  it('says what to do when a saved password cannot be read', () => {
+    keychain.available = true
+    storage.migrateStoredSecrets()
+    keychain.available = false
+    expect(() => storage.getConnection('c1')).toThrow('enter it again')
+    expect(storage.listConnections()).toHaveLength(1)
   })
 })

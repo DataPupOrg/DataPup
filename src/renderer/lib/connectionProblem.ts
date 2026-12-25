@@ -35,6 +35,13 @@ export function describeConnectionProblem(message: string, target: Target): Conn
   const { label, fileExtensions } = getDatabaseType(target.type)
   if (fileExtensions) return describeFileProblem(message, target, label)
 
+  if (/saved password can no longer be read/.test(message)) {
+    return {
+      title: "I can't read the saved password",
+      detail: 'Edit the connection and enter the password again.'
+    }
+  }
+
   const address = `${target.host}:${target.port}`
 
   if (/ENOTFOUND|EAI_AGAIN/.test(message)) {
@@ -53,6 +60,12 @@ export function describeConnectionProblem(message: string, target: Target): Conn
     return {
       title: `No answer from ${address}`,
       detail: "If it sits behind a VPN or firewall, check that you're allowed through."
+    }
+  }
+  if (/self[- ]signed|unable to .*certificate|altnames|certificate has expired/i.test(message)) {
+    return {
+      title: `I can't verify the certificate of ${target.host}`,
+      detail: `${message.split(';')[0]}. If you trust this server, edit the connection to accept its certificate.`
     }
   }
   if (/\bssl\b|\btls\b|certificate|no encryption/i.test(message)) {
