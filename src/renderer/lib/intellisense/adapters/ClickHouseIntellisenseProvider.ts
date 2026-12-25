@@ -1,6 +1,6 @@
 import { IntellisenseProvider } from '../IntellisenseProvider'
 import type { SQLContext, DatabaseSchema, Position } from '../types'
-import { Monaco } from '@monaco-editor/react'
+import type { languages } from 'monaco-editor'
 
 export class ClickHouseIntellisenseProvider extends IntellisenseProvider {
   getDatabaseSpecificKeywords(): string[] {
@@ -146,73 +146,13 @@ export class ClickHouseIntellisenseProvider extends IntellisenseProvider {
     return `\`${identifier}\``
   }
 
-  getColumnSuggestions(
+  protected getColumnSuggestions(
     context: SQLContext,
     schema: DatabaseSchema,
     position: Position,
     range: any
-  ): Monaco.languages.CompletionItem[] {
-    const suggestions: Monaco.languages.CompletionItem[] = []
-    const processedColumns = new Set<string>()
-
-    if (context.availableTables.length > 0) {
-      context.availableTables.forEach((tableName) => {
-        const tableInfo = schema.tables.get(tableName)
-        if (tableInfo) {
-          tableInfo.columns.forEach((column) => {
-            const qualifiedName = `${tableName}.${column.name}`
-
-            if (!processedColumns.has(column.name)) {
-              suggestions.push({
-                label: column.name,
-                kind: this.monaco.languages.CompletionItemKind.Field,
-                insertText: this.formatIdentifier(column.name),
-                detail: `${column.type}${column.nullable ? ' (nullable)' : ' NOT NULL'}`,
-                documentation: `Column from ${tableName}`,
-                sortText: '4' + column.name,
-                range
-              })
-              processedColumns.add(column.name)
-            }
-
-            suggestions.push({
-              label: qualifiedName,
-              kind: this.monaco.languages.CompletionItemKind.Field,
-              insertText: `${this.formatIdentifier(tableName)}.${this.formatIdentifier(column.name)}`,
-              detail: column.type,
-              documentation: `Fully qualified column name`,
-              sortText: '5' + qualifiedName,
-              range: {
-                startLineNumber: position.lineNumber,
-                startColumn: position.column,
-                endLineNumber: position.lineNumber,
-                endColumn: position.column
-              }
-            })
-          })
-        }
-      })
-
-      context.tableAliases.forEach((tableName, alias) => {
-        if (alias !== tableName) {
-          const tableInfo = schema.tables.get(tableName)
-          if (tableInfo) {
-            tableInfo.columns.forEach((column) => {
-              const aliasedName = `${alias}.${column.name}`
-              suggestions.push({
-                label: aliasedName,
-                kind: this.monaco.languages.CompletionItemKind.Field,
-                insertText: `${this.formatIdentifier(alias)}.${this.formatIdentifier(column.name)}`,
-                detail: column.type,
-                documentation: `Column from ${tableName} (aliased as ${alias})`,
-                sortText: '6' + aliasedName,
-                range
-              })
-            })
-          }
-        }
-      })
-    }
+  ): languages.CompletionItem[] {
+    const suggestions = super.getColumnSuggestions(context, schema, position, range)
 
     const clickHouseAggregates = [
       { name: 'count()', detail: 'Count of rows' },

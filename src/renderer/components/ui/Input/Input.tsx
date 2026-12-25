@@ -1,8 +1,7 @@
 import { forwardRef } from 'react'
 import { TextField, Text, Flex } from '@radix-ui/themes'
-import type { TextFieldRootProps } from '@radix-ui/themes'
 
-export interface InputProps extends TextFieldRootProps {
+export interface InputProps extends TextField.RootProps {
   label?: string
   error?: string
   helperText?: string

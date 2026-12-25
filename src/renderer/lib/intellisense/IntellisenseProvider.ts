@@ -1,10 +1,12 @@
-import { Monaco } from '@monaco-editor/react'
+import type { Monaco } from '@monaco-editor/react'
+import type { languages } from 'monaco-editor'
 import type {
   CompletionList,
   DatabaseSchema,
   IntellisenseOptions,
   Position,
-  SQLContext
+  SQLContext,
+  TableInfo
 } from './types'
 import { DatabaseSchemaCache } from './cache/DatabaseSchemaCache'
 import { SQLContextParser } from './parsers/SQLContextParser'
@@ -25,16 +27,7 @@ export abstract class IntellisenseProvider {
   abstract getDatabaseSpecificKeywords(): string[]
   abstract getDatabaseSpecificFunctions(): string[]
   abstract formatIdentifier(identifier: string): string
-  abstract getColumnSuggestions(
-    context: SQLContext,
-    schema: DatabaseSchema,
-    position: Position,
-    range: any
-  ): Monaco.languages.CompletionItem[]
-
   async provideCompletionItems(model: any, position: Position): Promise<CompletionList> {
-    console.log('IntellisenseProvider: Getting completions at position', position)
-
     const schema = await this.schemaCache.getSchema()
     const context = this.contextParser.parseContext(model, position)
 
@@ -47,14 +40,7 @@ export abstract class IntellisenseProvider {
       endColumn: wordInfo.endColumn
     }
 
-    console.log('Context:', {
-      type: context.type,
-      currentWord: context.currentWord,
-      currentClause: context.currentClause,
-      availableTables: context.availableTables
-    })
-
-    const suggestions: Monaco.languages.CompletionItem[] = []
+    const suggestions: languages.CompletionItem[] = []
 
     switch (context.type) {
       case 'keyword':
@@ -81,19 +67,15 @@ export abstract class IntellisenseProvider {
         suggestions.push(...this.getGeneralSuggestions(context, schema, position, range))
     }
 
-    console.log('Total suggestions before filtering:', suggestions.length)
-    const filtered = this.sortAndFilterSuggestions(suggestions, context)
-    console.log('Total suggestions after filtering:', filtered.length)
-
-    return { suggestions: filtered }
+    return { suggestions: this.sortAndFilterSuggestions(suggestions, context) }
   }
 
   protected getKeywordSuggestions(
     _context: SQLContext,
     _schema: DatabaseSchema,
-    position: Position,
+    _position: Position,
     range: any
-  ): Monaco.languages.CompletionItem[] {
+  ): languages.CompletionItem[] {
     const keywords = [
       'SELECT',
       'FROM',
@@ -140,8 +122,8 @@ export abstract class IntellisenseProvider {
     schema: DatabaseSchema,
     position: Position,
     range: any
-  ): Monaco.languages.CompletionItem[] {
-    const suggestions: Monaco.languages.CompletionItem[] = []
+  ): languages.CompletionItem[] {
+    const suggestions: languages.CompletionItem[] = []
 
     schema.tables.forEach((table, fullName) => {
       const [database, tableName] = fullName.split('.')
@@ -179,12 +161,98 @@ export abstract class IntellisenseProvider {
     return suggestions
   }
 
+  // Finds a table by the name used in the query, which may be quoted or omit
+  // the leading database or schema parts of the cache key.
+  protected findTable(schema: DatabaseSchema, tableName: string): TableInfo | undefined {
+    const name = tableName.replace(/[`"]/g, '')
+    const exact = schema.tables.get(name)
+    if (exact) return exact
+
+    for (const [key, table] of schema.tables) {
+      if (key.endsWith(`.${name}`)) return table
+    }
+    return undefined
+  }
+
+  protected getTableDisplayName(tableName: string): string {
+    return tableName.replace(/[`"]/g, '')
+  }
+
+  protected getColumnSuggestions(
+    context: SQLContext,
+    schema: DatabaseSchema,
+    position: Position,
+    range: any
+  ): languages.CompletionItem[] {
+    const suggestions: languages.CompletionItem[] = []
+    const processedColumns = new Set<string>()
+    const cursorRange = {
+      startLineNumber: position.lineNumber,
+      startColumn: position.column,
+      endLineNumber: position.lineNumber,
+      endColumn: position.column
+    }
+
+    context.availableTables.forEach((tableName) => {
+      const displayName = this.getTableDisplayName(tableName)
+      const formattedTable = displayName
+        .split('.')
+        .map((part) => this.formatIdentifier(part))
+        .join('.')
+
+      this.findTable(schema, tableName)?.columns.forEach((column) => {
+        if (!processedColumns.has(column.name)) {
+          processedColumns.add(column.name)
+          suggestions.push({
+            label: column.name,
+            kind: this.monaco.languages.CompletionItemKind.Field,
+            insertText: this.formatIdentifier(column.name),
+            detail: `${column.type}${column.nullable ? ' (nullable)' : ' NOT NULL'}`,
+            documentation: `Column from ${displayName}`,
+            sortText: '4' + column.name,
+            range
+          })
+        }
+
+        const qualifiedName = `${displayName}.${column.name}`
+        suggestions.push({
+          label: qualifiedName,
+          kind: this.monaco.languages.CompletionItemKind.Field,
+          insertText: `${formattedTable}.${this.formatIdentifier(column.name)}`,
+          detail: column.type,
+          documentation: 'Fully qualified column name',
+          sortText: '5' + qualifiedName,
+          range: cursorRange
+        })
+      })
+    })
+
+    context.tableAliases.forEach((tableName, alias) => {
+      if (alias === tableName) return
+
+      this.findTable(schema, tableName)?.columns.forEach((column) => {
+        const aliasedName = `${alias}.${column.name}`
+        suggestions.push({
+          label: aliasedName,
+          kind: this.monaco.languages.CompletionItemKind.Field,
+          insertText: `${this.formatIdentifier(alias)}.${this.formatIdentifier(column.name)}`,
+          detail: column.type,
+          documentation: `Column from ${this.getTableDisplayName(tableName)} (aliased as ${alias})`,
+          sortText: '6' + aliasedName,
+          range
+        })
+      })
+    })
+
+    return suggestions
+  }
+
   protected getFunctionSuggestions(
     _context: SQLContext,
     _schema: DatabaseSchema,
-    position: Position,
+    _position: Position,
     range: any
-  ): Monaco.languages.CompletionItem[] {
+  ): languages.CompletionItem[] {
     const functions = [
       { name: 'COUNT', signature: 'COUNT(expression)', description: 'Returns the number of rows' },
       { name: 'SUM', signature: 'SUM(expression)', description: 'Returns the sum of values' },
@@ -224,38 +292,43 @@ export abstract class IntellisenseProvider {
     schema: DatabaseSchema,
     position: Position,
     range: any
-  ): Monaco.languages.CompletionItem[] {
-    const suggestions: Monaco.languages.CompletionItem[] = []
+  ): languages.CompletionItem[] {
+    const suggestions: languages.CompletionItem[] = []
 
-    suggestions.push(...this.getKeywordSuggestions(context, schema, position))
-    suggestions.push(...this.getTableSuggestions(context, schema, position))
-    suggestions.push(...this.getFunctionSuggestions(context, schema, position))
+    suggestions.push(...this.getKeywordSuggestions(context, schema, position, range))
+    suggestions.push(...this.getTableSuggestions(context, schema, position, range))
+    suggestions.push(...this.getFunctionSuggestions(context, schema, position, range))
 
     return suggestions
   }
 
   protected sortAndFilterSuggestions(
-    suggestions: Monaco.languages.CompletionItem[],
+    suggestions: languages.CompletionItem[],
     context: SQLContext
-  ): Monaco.languages.CompletionItem[] {
+  ): languages.CompletionItem[] {
     const seen = new Set<string>()
     const unique = suggestions.filter((s) => {
-      if (seen.has(s.label)) return false
-      seen.add(s.label)
+      const label = this.getLabelText(s)
+      if (seen.has(label)) return false
+      seen.add(label)
       return true
     })
 
     if (context.currentWord) {
       return unique.filter((s) =>
-        s.label.toLowerCase().startsWith(context.currentWord.toLowerCase())
+        this.getLabelText(s).toLowerCase().startsWith(context.currentWord.toLowerCase())
       )
     }
 
     return unique.sort((a, b) => {
-      const sortA = a.sortText || a.label
-      const sortB = b.sortText || b.label
+      const sortA = a.sortText || this.getLabelText(a)
+      const sortB = b.sortText || this.getLabelText(b)
       return sortA.localeCompare(sortB)
     })
+  }
+
+  private getLabelText(item: languages.CompletionItem): string {
+    return typeof item.label === 'string' ? item.label : item.label.label
   }
 
   dispose() {

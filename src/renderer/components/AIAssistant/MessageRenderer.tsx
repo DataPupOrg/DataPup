@@ -1,4 +1,3 @@
-import React from 'react'
 import ReactMarkdown from 'react-markdown'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
@@ -15,11 +14,11 @@ export function MessageRenderer({ content, sqlQuery, onRunQuery }: MessageRender
     <Box>
       <ReactMarkdown
         components={{
-          code({ node, inline, className, children, ...props }) {
+          code({ node: _node, className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || '')
             const language = match ? match[1] : ''
 
-            if (!inline && (language === 'sql' || language === 'SQL')) {
+            if (language === 'sql' || language === 'SQL') {
               return (
                 <Box my="2">
                   <Flex direction="column" gap="2">
@@ -31,7 +30,6 @@ export function MessageRenderer({ content, sqlQuery, onRunQuery }: MessageRender
                         borderRadius: 'var(--radius-2)',
                         fontSize: '13px'
                       }}
-                      {...props}
                     >
                       {String(children).replace(/\n$/, '')}
                     </SyntaxHighlighter>
@@ -48,7 +46,7 @@ export function MessageRenderer({ content, sqlQuery, onRunQuery }: MessageRender
               )
             }
 
-            if (!inline && language) {
+            if (language) {
               return (
                 <Box my="2">
                   <SyntaxHighlighter
@@ -59,7 +57,6 @@ export function MessageRenderer({ content, sqlQuery, onRunQuery }: MessageRender
                       borderRadius: 'var(--radius-2)',
                       fontSize: '13px'
                     }}
-                    {...props}
                   >
                     {String(children).replace(/\n$/, '')}
                   </SyntaxHighlighter>
@@ -82,43 +79,43 @@ export function MessageRenderer({ content, sqlQuery, onRunQuery }: MessageRender
           },
           ul({ children }) {
             return (
-              <Box as="ul" style={{ marginLeft: '1.5em', marginBottom: '0.5em' }}>
-                {children}
+              <Box asChild>
+                <ul style={{ marginLeft: '1.5em', marginBottom: '0.5em' }}>{children}</ul>
               </Box>
             )
           },
           ol({ children }) {
             return (
-              <Box as="ol" style={{ marginLeft: '1.5em', marginBottom: '0.5em' }}>
-                {children}
+              <Box asChild>
+                <ol style={{ marginLeft: '1.5em', marginBottom: '0.5em' }}>{children}</ol>
               </Box>
             )
           },
           li({ children }) {
             return (
-              <Text as="li" size="2" style={{ marginBottom: '0.25em' }}>
-                {children}
+              <Text asChild size="2">
+                <li style={{ marginBottom: '0.25em' }}>{children}</li>
               </Text>
             )
           },
           h1({ children }) {
             return (
-              <Text as="h1" size="5" weight="bold" style={{ marginBottom: '0.5em' }}>
-                {children}
+              <Text asChild size="5" weight="bold">
+                <h1 style={{ marginBottom: '0.5em' }}>{children}</h1>
               </Text>
             )
           },
           h2({ children }) {
             return (
-              <Text as="h2" size="4" weight="bold" style={{ marginBottom: '0.5em' }}>
-                {children}
+              <Text asChild size="4" weight="bold">
+                <h2 style={{ marginBottom: '0.5em' }}>{children}</h2>
               </Text>
             )
           },
           h3({ children }) {
             return (
-              <Text as="h3" size="3" weight="bold" style={{ marginBottom: '0.5em' }}>
-                {children}
+              <Text asChild size="3" weight="bold">
+                <h3 style={{ marginBottom: '0.5em' }}>{children}</h3>
               </Text>
             )
           },
