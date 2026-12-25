@@ -24,9 +24,6 @@ node build/icons/generate-icons.js
 
 # On macOS, generate the .icns file
 cd build/icons && iconutil -c icns icon.iconset
-
-# Rename Windows icon
-mv icon.ico.png icon.ico
 ```
 
 ## Icon Design

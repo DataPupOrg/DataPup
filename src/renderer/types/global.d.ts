@@ -1,5 +1,10 @@
+import type { ElectronAPI } from '@electron-toolkit/preload'
+import type { AIProvider } from '../contexts/ChatContext'
+import type { QueryExecutionResult, TableFilter } from './tabs'
+
 declare global {
   interface Window {
+    electron: ElectronAPI
     api: {
       database: {
         connect: (
@@ -15,35 +20,19 @@ declare global {
           connectionId: string,
           sql: string,
           sessionId?: string
-        ) => Promise<{ success: boolean; data?: any[]; message: string; error?: string }>
+        ) => Promise<QueryExecutionResult>
         queryTable: (
           connectionId: string,
           options: {
             database: string
             table: string
-            filters?: Array<{
-              column: string
-              operator:
-                | '='
-                | '!='
-                | '>'
-                | '<'
-                | '>='
-                | '<='
-                | 'LIKE'
-                | 'NOT LIKE'
-                | 'IN'
-                | 'NOT IN'
-                | 'IS NULL'
-                | 'IS NOT NULL'
-              value?: string | string[] | number | number[]
-            }>
+            filters?: Array<Pick<TableFilter, 'column' | 'operator' | 'value'>>
             orderBy?: Array<{ column: string; direction: 'asc' | 'desc' }>
             limit?: number
             offset?: number
           },
           sessionId?: string
-        ) => Promise<{ success: boolean; data?: any[]; message: string; error?: string }>
+        ) => Promise<QueryExecutionResult>
         cancelQuery: (
           connectionId: string,
           queryId: string
@@ -62,6 +51,7 @@ declare global {
         ) => Promise<{ success: boolean; schema?: any[]; message: string; error?: string }>
         isConnected: (connectionId: string) => Promise<{ success: boolean; isConnected: boolean }>
         isReadOnly: (connectionId: string) => Promise<{ success: boolean; isReadOnly: boolean }>
+        chooseFile: (extensions: string[]) => Promise<string | null>
         getSupportedTypes: () => Promise<{ success: boolean; types: string[] }>
         getAllConnections: () => Promise<{ success: boolean; connections: string[] }>
         getTableFullSchema: (
@@ -244,5 +234,3 @@ declare global {
     }
   }
 }
-
-export {}
