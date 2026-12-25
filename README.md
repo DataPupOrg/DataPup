@@ -1,86 +1,67 @@
-<div align="center">
-  <img src="build/icons/icon.svg" alt="DataPup Logo" width="128" height="128">
-  
-  # DataPup
+<p align="center">
+  <img src="docs/images/banner.png" alt="DataPup, the database client that doesn't bite" width="100%">
+</p>
 
-> A modern, AI-assisted, cross-platform database client.
+DataPup is a free, open source desktop app for exploring databases on macOS, Windows and Linux. Ask Biscuit, the built-in assistant, a question in plain words. It looks up your tables and writes the SQL, and you decide when to run it.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[Website](https://datapuporg.github.io) · [Discord](https://discord.gg/39Jg7sW2) · [Report a bug](https://github.com/DataPupOrg/DataPup/issues)
 
-</div>
+![A SQLite database open in DataPup, with a question to Biscuit, the SQL it wrote and the results](docs/images/app.png)
 
-## DataPup Overview
+<sub>Sample data, with a scripted answer from Biscuit.</sub>
 
-DataPup is an open-source database client designed to make database management intuitive and enjoyable. With AI-powered query assistance and a beautiful, accessible interface, it's the database tool that developers actually want to use.
+## Quick start
 
-<div align="center">
-  <img src="docs/images/datapup-demo.gif" alt="DataPup Demo" width="800">
-</div>
+There are no installers yet. You need Git and [Node.js](https://nodejs.org) 22.12 or newer.
 
-## Database Support
+```bash
+git clone https://github.com/DataPupOrg/DataPup.git
+cd DataPup
+npm install
+npm run dev
+```
 
-### Currently Supported
+The quickest thing to try is a local file: choose **New connection**, pick SQLite, and browse to any `.db` file.
 
-- **ClickHouse** - Full support with optimized query execution
-- **PostgreSQL** - Complete support for the world's most advanced open source database
-- **MySQL** and **MariaDB** - Browse, query and edit over the MySQL protocol
-- **SQLite** - Open a local database file
-- **DuckDB** - Open a local database file for analytics
+## Databases
 
-## Development
+| Database   | Connects to |
+| ---------- | ----------- |
+| PostgreSQL | Server      |
+| MySQL      | Server      |
+| MariaDB    | Server      |
+| ClickHouse | Server      |
+| SQLite     | Local file  |
+| DuckDB     | Local file  |
 
-### Prerequisites
+## What it does
 
-- Node.js 18+
-- npm, yarn, or pnpm
+- **Ask in plain words.** Biscuit shows what it looked up and writes a query. If the query fails, it offers a fix.
+- **Write SQL.** Tabs, and autocomplete that knows your tables and columns.
+- **Browse and edit.** Filter, sort and page through tables, and change rows in place.
+- **Keep your work.** Query history, saved queries, and export to CSV, JSON or SQL.
+- **Stay safe.** Read-only connections refuse writes.
+- **Make it yours.** Eight themes, and a switch that turns Biscuit into a plain assistant.
 
-### Getting Started
+## AI and your data
 
-1. Install dependencies:
+The assistant is optional and uses your own API key for OpenAI, Claude, Gemini or OpenRouter. When you ask a question, the provider you chose receives your conversation and the table and column names Biscuit looks up.
 
-   ```bash
-   npm install
-   ```
+Row sharing is off by default. If you turn it on under the message box, the provider can also receive sample rows and the first 20 rows of a query you run from the chat.
 
-2. Run in development mode:
-
-   ```bash
-   npm run dev
-   ```
-
-3. Build for production:
-
-   ```bash
-   npm run build
-   ```
-
-4. Create distributable:
-   ```bash
-   npm run dist
-   ```
+Saved passwords and API keys are encrypted with your system's keychain where one is available. See [docs/SECURITY.md](docs/SECURITY.md) for details.
 
 ## Contributing
 
-We love your input! Check out our [Contributing Guide](CONTRIBUTING.md) to get started.
+Bug reports, ideas and pull requests are welcome. Start with the [contributing guide](CONTRIBUTING.md) and the [architecture notes](docs/ARCHITECTURE.md).
 
-**If you find DataPup useful, please consider giving it a star on GitHub!**
+```bash
+npm test
+npm run typecheck
+npm run lint
+npm run dist   # build an installer for your system
+```
 
 ## License
 
-This project is [MIT](LICENSE) licensed - use it however you want! See the [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-- Built with [Electron](https://www.electronjs.org/)
-- UI powered by [Radix UI](https://www.radix-ui.com/)
-- Bundled with [Vite](https://vitejs.dev/)
-- AI assistance powered by [LangChain](https://www.langchain.com/)
-
-## Contact
-
-Have questions? Open an issue or reach out to the community!
-
----
-
-<p align="center">Made with love by the open source community</p>
+[MIT](LICENSE)
