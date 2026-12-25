@@ -14,11 +14,13 @@ vi.mock('../secureStorage', () => ({ SecureStorage: vi.fn() }))
 
 /** Calls the schema tool first, then streams a short answer. */
 class ScriptedModel extends FakeStreamingChatModel {
-  bindTools() {
+  bindTools(tools: any[]) {
+    boundTools = tools.map((tool) => tool.name)
     return this
   }
 
   async *_streamResponseChunks(messages: BaseMessage[], _options: any, runManager?: any) {
+    received = messages.map((message) => String(message.content)).join('\n')
     const answered = messages.some((message) => message.getType() === 'tool')
     const chunks = answered
       ? ['It has ', 'two columns.'].map((content) => new AIMessageChunk(content))
@@ -47,10 +49,13 @@ const database = {
 
 let agent: LangChainAgent
 let events: ChatEvent[]
+let boundTools: string[]
+let received: string
 
-const ask = (requestId = 'r1') =>
-  agent.processQuery({ requestId, connectionId: 'c1', query: 'What is in orders?' }, (event) =>
-    events.push(event)
+const ask = (options = {}) =>
+  agent.processQuery(
+    { requestId: 'r1', connectionId: 'c1', query: 'What is in orders?', ...options },
+    (event) => events.push(event)
   )
 
 beforeEach(() => {
@@ -100,5 +105,47 @@ describe('processQuery', () => {
       throw new Error('401 Incorrect API key')
     })
     expect(await ask()).toEqual({ success: false, error: '401 Incorrect API key' })
+  })
+})
+
+describe('row sharing', () => {
+  const result = {
+    requestId: 'r2',
+    sessionId: 's1',
+    provider: 'openai',
+    model: 'm',
+    question: 'Top country?',
+    sql: 'SELECT 1',
+    rows: [{ country: 'Norway' }],
+    rowCount: 1
+  }
+
+  beforeEach(() => {
+    model.create.mockImplementation(() => {
+      const scripted = new ScriptedModel({ responses: [new AIMessage('')] })
+      scripted.invoke = vi.fn().mockResolvedValue(new AIMessage('Norway.\nNext: By month?'))
+      return scripted
+    })
+  })
+
+  it('only offers the sample rows tool when rows are shared', async () => {
+    await ask()
+    expect(boundTools).not.toContain('getSampleRows')
+    await ask({ shareRows: true })
+    expect(boundTools).toContain('getSampleRows')
+  })
+
+  it('remembers an explained result until sharing is turned off', async () => {
+    await ask({ sessionId: 's1', shareRows: true })
+    expect(await agent.explainResult(result)).toEqual({
+      success: true,
+      text: 'Norway.',
+      followUps: ['By month?']
+    })
+
+    await ask({ sessionId: 's1', shareRows: true })
+    expect(received).toContain('Norway')
+    await ask({ sessionId: 's1', shareRows: false })
+    expect(received).not.toContain('Norway')
   })
 })

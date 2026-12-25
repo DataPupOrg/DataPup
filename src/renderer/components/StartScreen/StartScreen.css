@@ -1,0 +1,120 @@
+.start-screen {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.start-first {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: 480px;
+  margin: auto;
+}
+
+.start-greeting {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 24px;
+}
+
+.start-greeting > div {
+  padding-bottom: 28px;
+}
+
+/* Biscuit's paws rest on the edge of the list. */
+.start-greeting > svg {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin-bottom: -6px;
+}
+
+.connection-list {
+  overflow: hidden;
+  border: 1px solid var(--gray-5);
+  border-radius: var(--radius-5);
+  background: var(--gray-2);
+  list-style: none;
+}
+
+.connection-row {
+  border-bottom: 1px solid var(--gray-4);
+}
+
+.connection-line {
+  display: flex;
+  align-items: center;
+  padding-right: 24px;
+}
+
+.connection-line:hover {
+  background: var(--gray-3);
+}
+
+.connection-open,
+.connection-new {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.connection-open:focus-visible,
+.connection-new:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -2px;
+}
+
+.connection-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 16px 16px 24px;
+}
+
+.connection-open:disabled {
+  cursor: default;
+}
+
+.connection-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.connection-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.connection-row .connection-problem {
+  margin: 0 24px 16px 52px;
+}
+
+.connection-problem {
+  overflow-wrap: anywhere;
+}
+
+.connection-new {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 24px 0 52px;
+  color: var(--accent-11);
+  font-weight: 500;
+}
+
+.connection-new:hover {
+  background: var(--gray-3);
+}

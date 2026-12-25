@@ -61,6 +61,7 @@ const api = {
   },
   ai: {
     process: (request: any) => ipcRenderer.invoke('ai:process', request),
+    explainResult: (request: any) => ipcRenderer.invoke('ai:explainResult', request),
     cancel: (requestId: string) => ipcRenderer.invoke('ai:cancel', requestId)
   },
   on: (channel: string, callback: (event: any, ...args: any[]) => void) => {

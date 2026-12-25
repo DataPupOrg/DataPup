@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, type UIEvent } from 'react'
+import { useEffect, useRef, type UIEvent } from 'react'
 import { Cross2Icon } from '@radix-ui/react-icons'
 import { Button, Flex, IconButton, Spinner, Switch, Text } from '@radix-ui/themes'
 import { useChatContext } from '../../contexts/ChatContext'
+import { useQuietMode } from '../../hooks/useQuietMode'
 import { Biscuit, type BiscuitMood } from '../Biscuit'
 import { ApiKeySetup } from './ApiKeySetup'
 import { Composer } from './Composer'
 import { Turn } from './Turn'
 import './AIAssistant.css'
-
-const QUIET_KEY = 'datapup-quiet-mode'
 
 /** How close to the end the reader has to be for new text to keep scrolling. */
 const FOLLOW_DISTANCE = 60
@@ -26,6 +25,7 @@ function useMood(): BiscuitMood {
   if (!last) return 'happy'
   if (last.status === 'working') return 'look'
   if (last.status === 'failed') return 'puzzled'
+  if (Object.values(runs).some((run) => run.takeaway?.status === 'working')) return 'look'
 
   const lastRun = Object.keys(runs)
     .filter((blockId) => blockId.startsWith(last.id))
@@ -85,13 +85,8 @@ function Conversation() {
 
 export function AIAssistant({ onClose }: { onClose: () => void }) {
   const { turns, newChat, keyStatus, isEditingKey } = useChatContext()
-  const [isQuiet, setIsQuiet] = useState(() => localStorage.getItem(QUIET_KEY) === 'true')
+  const { isQuiet, setQuiet } = useQuietMode()
   const mood = useMood()
-
-  const handleQuietChange = (biscuitOn: boolean) => {
-    setIsQuiet(!biscuitOn)
-    localStorage.setItem(QUIET_KEY, String(!biscuitOn))
-  }
 
   const renderBody = () => {
     if (keyStatus === 'checking') {
@@ -120,7 +115,7 @@ export function AIAssistant({ onClose }: { onClose: () => void }) {
         <Switch
           size="1"
           checked={!isQuiet}
-          onCheckedChange={handleQuietChange}
+          onCheckedChange={(biscuitOn) => setQuiet(!biscuitOn)}
           aria-label="Show Biscuit"
           title={isQuiet ? 'Show Biscuit' : 'Hide Biscuit'}
         />

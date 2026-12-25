@@ -7,9 +7,17 @@
   flex-direction: column;
 }
 
-.main-panel .connections-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
-  padding: 16px;
+.main-panel-start {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.main-panel-form {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
 }

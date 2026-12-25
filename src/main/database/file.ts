@@ -1,5 +1,6 @@
 import { existsSync } from 'fs'
 import { BaseDatabaseManager } from './base'
+import { errorMessage } from './errors'
 import {
   ConnectionResult,
   DatabaseCapabilities,
@@ -289,8 +290,4 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
     }
     return conditions.join(' AND ')
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

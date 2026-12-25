@@ -5,6 +5,7 @@ import { useChatContext } from '../../contexts/ChatContext'
 import { describeActivity, describeError, describeStep } from '../../lib/chat/describe'
 import { findProvider } from '../../lib/chat/models'
 import type { ChatTurn, ToolStep } from '../../lib/chat/turns'
+import { Ball } from '../Biscuit'
 import { Answer } from './Answer'
 
 /** Seconds are only worth showing once the wait is noticeable. */
@@ -22,7 +23,7 @@ function Activity({ turn }: { turn: ChatTurn }) {
 
   return (
     <Flex align="center" gap="2" className="chat-activity">
-      <span className="chat-ball" />
+      <Ball />
       <Text size="2" color="gray" role="status">
         {describeActivity(turn)}
       </Text>
