@@ -9,6 +9,7 @@ dist-ssr/
 out/
 build/*
 !build/icons/
+!build/installer/
 *.local
 
 # IDE files

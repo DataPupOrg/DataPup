@@ -83,7 +83,7 @@ export function MainPanel({
     <Box className="main-panel">
       <Flex justify="between" align="center" p="4">
         <Flex align="center" gap="3">
-          <Logo size={40} withBackground />
+          <Logo size={40} />
           <Heading size="5" weight="bold">
             DataPup
           </Heading>

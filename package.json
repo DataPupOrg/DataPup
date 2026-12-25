@@ -12,6 +12,7 @@
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:win": "npm run build && electron-builder --win",
     "dist:linux": "npm run build && electron-builder --linux",
+    "icons": "node scripts/generate-icons.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
@@ -50,13 +51,43 @@
       "category": "public.app-category.developer-tools",
       "icon": "build/icons/icon.icns"
     },
+    "dmg": {
+      "title": "Install DataPup",
+      "background": "build/installer/background.png",
+      "window": {
+        "width": 660,
+        "height": 420
+      },
+      "iconSize": 120,
+      "iconTextSize": 14,
+      "contents": [
+        {
+          "x": 165,
+          "y": 220
+        },
+        {
+          "x": 495,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
     "win": {
       "target": "nsis",
       "icon": "build/icons/icon.ico"
     },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerSidebar": "build/installer/sidebar.bmp",
+      "uninstallerSidebar": "build/installer/sidebar.bmp",
+      "installerHeader": "build/installer/header.bmp"
+    },
     "linux": {
       "target": "AppImage",
-      "icon": "build/icons/icon.png"
+      "icon": "build/icons/icon.png",
+      "category": "Development"
     }
   },
   "devDependencies": {
