@@ -1,6 +1,4 @@
 import { IntellisenseProvider } from '../IntellisenseProvider'
-import type { SQLContext, DatabaseSchema, Position } from '../types'
-import { Monaco } from '@monaco-editor/react'
 
 export class MySQLIntellisenseProvider extends IntellisenseProvider {
   getDatabaseSpecificKeywords(): string[] {
@@ -242,113 +240,7 @@ export class MySQLIntellisenseProvider extends IntellisenseProvider {
     ]
   }
 
-  getDatabaseSpecificOperators(): string[] {
-    return [
-      '<=>', // NULL-safe equal
-      'IS NULL',
-      'IS NOT NULL',
-      'LIKE',
-      'NOT LIKE',
-      'REGEXP',
-      'NOT REGEXP',
-      'RLIKE',
-      'NOT RLIKE',
-      'SOUNDS LIKE',
-      'DIV', // Integer division
-      'MOD', // Modulo
-      'XOR', // Bitwise XOR
-      '&', // Bitwise AND
-      '|', // Bitwise OR
-      '^', // Bitwise XOR
-      '~', // Bitwise NOT
-      '<<', // Left shift
-      '>>', // Right shift
-      'BINARY', // Binary string
-      'COLLATE' // Collation
-    ]
-  }
-
-  protected quoteIdentifier(identifier: string): string {
-    // MySQL uses backticks for identifiers
+  formatIdentifier(identifier: string): string {
     return `\`${identifier.replace(/`/g, '``')}\``
-  }
-
-  getCompletionItems(
-    monaco: Monaco,
-    model: any,
-    position: Position,
-    context: SQLContext,
-    schema?: DatabaseSchema
-  ): any[] {
-    const items = super.getCompletionItems(monaco, model, position, context, schema)
-
-    // Add MySQL-specific operators
-    const operators = this.getDatabaseSpecificOperators().map((op) => ({
-      label: op,
-      kind: monaco.languages.CompletionItemKind.Operator,
-      insertText: op,
-      detail: 'MySQL operator',
-      documentation: `MySQL-specific operator: ${op}`
-    }))
-
-    return [...items, ...operators]
-  }
-
-  getDatabaseSpecificDataTypes(): string[] {
-    return [
-      'TINYINT',
-      'SMALLINT',
-      'MEDIUMINT',
-      'INT',
-      'INTEGER',
-      'BIGINT',
-      'FLOAT',
-      'DOUBLE',
-      'DECIMAL',
-      'NUMERIC',
-      'BIT',
-      'BOOL',
-      'BOOLEAN',
-      'DATE',
-      'DATETIME',
-      'TIMESTAMP',
-      'TIME',
-      'YEAR',
-      'CHAR',
-      'VARCHAR',
-      'BINARY',
-      'VARBINARY',
-      'TINYBLOB',
-      'BLOB',
-      'MEDIUMBLOB',
-      'LONGBLOB',
-      'TINYTEXT',
-      'TEXT',
-      'MEDIUMTEXT',
-      'LONGTEXT',
-      'ENUM',
-      'SET',
-      'JSON',
-      'GEOMETRY',
-      'POINT',
-      'LINESTRING',
-      'POLYGON',
-      'MULTIPOINT',
-      'MULTILINESTRING',
-      'MULTIPOLYGON',
-      'GEOMETRYCOLLECTION',
-      'SERIAL',
-      'UNSIGNED',
-      'ZEROFILL',
-      'CHARACTER SET',
-      'COLLATE',
-      'ASCII',
-      'UNICODE',
-      'UTF8',
-      'UTF8MB4',
-      'LATIN1',
-      'BINARY',
-      'VARBINARY'
-    ]
   }
 }

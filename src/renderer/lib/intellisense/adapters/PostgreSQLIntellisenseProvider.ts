@@ -1,6 +1,6 @@
 import { IntellisenseProvider } from '../IntellisenseProvider'
 import type { SQLContext, DatabaseSchema, Position } from '../types'
-import { Monaco } from '@monaco-editor/react'
+import type { languages } from 'monaco-editor'
 
 export class PostgreSQLIntellisenseProvider extends IntellisenseProvider {
   getDatabaseSpecificKeywords(): string[] {
@@ -214,273 +214,34 @@ export class PostgreSQLIntellisenseProvider extends IntellisenseProvider {
     ]
   }
 
-  getDatabaseSpecificOperators(): string[] {
-    return [
-      '?', // JSON key exists
-      '?&', // JSON all keys exist
-      '?|', // JSON any key exists
-      '@>', // JSON/JSONB contains
-      '<@', // JSON/JSONB contained by
-      '#>', // JSON extract path
-      '#>>', // JSON extract path as text
-      '||', // String/Array concatenation
-      '@@', // Full text search match
-      '@@@', // Deprecated full text search
-      '!!', // Factorial
-      '|/', // Square root
-      '||/', // Cube root
-      '@', // Absolute value
-      '&', // Bitwise AND
-      '|', // Bitwise OR
-      '#', // Bitwise XOR
-      '~', // Bitwise NOT
-      '<<', // Bitwise shift left
-      '>>', // Bitwise shift right
-      '&&', // Overlaps (for geometric types)
-      '&<', // Does not extend to the right of
-      '&>', // Does not extend to the left of
-      '<<|', // Is below
-      '|>>', // Is above
-      '&<|', // Does not extend above
-      '|&>', // Does not extend below
-      '<->', // Distance between
-      '##', // Closest point
-      '<#>', // Distance between (for text search)
-      '~~', // LIKE
-      '~~*', // ILIKE
-      '!~~', // NOT LIKE
-      '!~~*', // NOT ILIKE
-      '~', // Regular expression match
-      '~*', // Regular expression match (case insensitive)
-      '!~', // Regular expression not match
-      '!~*', // Regular expression not match (case insensitive)
-      '->', // JSON get value
-      '->>', // JSON get value as text
-      '#-' // JSON delete path
-    ]
-  }
-
   formatIdentifier(identifier: string): string {
     // PostgreSQL identifiers typically don't need quoting
     return identifier
   }
 
-  protected quoteIdentifier(identifier: string): string {
-    // PostgreSQL uses double quotes for identifiers when quoting is needed
-    return `"${identifier.replace(/"/g, '""')}"`
-  }
-
-  getCompletionItems(
-    monaco: Monaco,
-    model: any,
-    position: Position,
-    context: SQLContext,
-    schema?: DatabaseSchema
-  ): any[] {
-    const items = super.getCompletionItems(monaco, model, position, context, schema)
-
-    // Add PostgreSQL-specific operators
-    const operators = this.getDatabaseSpecificOperators().map((op) => ({
-      label: op,
-      kind: monaco.languages.CompletionItemKind.Operator,
-      insertText: op,
-      detail: 'PostgreSQL operator',
-      documentation: `PostgreSQL-specific operator: ${op}`
-    }))
-
-    return [...items, ...operators]
+  // Cached names look like database.schema.table, but queries use schema.table
+  protected getTableDisplayName(tableName: string): string {
+    const parts = super.getTableDisplayName(tableName).split('.')
+    return parts.length === 1 ? `public.${parts[0]}` : parts.slice(-2).join('.')
   }
 
   protected getTableSuggestions(
     _context: SQLContext,
     schema: DatabaseSchema,
-    position: Position,
+    _position: Position,
     range: any
-  ): Monaco.languages.CompletionItem[] {
-    const suggestions: Monaco.languages.CompletionItem[] = []
-
-    schema.tables.forEach((table, fullName) => {
-      // Handle 3-level hierarchy: database.schema.table
-      const parts = fullName.split('.')
-      let schemaName: string, tableName: string, displayName: string, insertText: string
-
-      if (parts.length === 3) {
-        // 3-level: database.schema.table
-        const [database, schema, table] = parts
-        schemaName = schema
-        tableName = table
-        displayName = `${schema}.${table}`
-        insertText = `${this.formatIdentifier(schema)}.${this.formatIdentifier(table)}`
-      } else if (parts.length === 2) {
-        // 2-level fallback: schema.table
-        const [schema, table] = parts
-        schemaName = schema
-        tableName = table
-        displayName = fullName
-        insertText = `${this.formatIdentifier(schema)}.${this.formatIdentifier(table)}`
-      } else {
-        // 1-level fallback: just table name
-        schemaName = 'public'
-        tableName = fullName
-        displayName = `public.${fullName}`
-        insertText = `${this.formatIdentifier('public')}.${this.formatIdentifier(fullName)}`
-      }
-
-      // For PostgreSQL, always show the schema.table format
-      suggestions.push({
-        label: displayName, // Show schema.tablename in the suggestion list
+  ): languages.CompletionItem[] {
+    return Array.from(schema.tables, ([fullName, table]) => {
+      const displayName = this.getTableDisplayName(fullName)
+      return {
+        label: displayName,
         kind: this.monaco.languages.CompletionItemKind.Class,
-        insertText: insertText, // Insert schema.tablename (unquoted)
-        detail: `Table in schema ${schemaName}`,
+        insertText: displayName,
+        detail: `Table in schema ${displayName.split('.')[0]}`,
         documentation: `Columns: ${table.columns.map((c) => c.name).join(', ')}`,
         sortText: '1' + displayName,
         range
-      })
+      }
     })
-
-    return suggestions
-  }
-
-  getColumnSuggestions(
-    context: SQLContext,
-    schema: DatabaseSchema,
-    position: Position,
-    range: any
-  ): Monaco.languages.CompletionItem[] {
-    const suggestions: Monaco.languages.CompletionItem[] = []
-    const processedColumns = new Set<string>()
-
-    if (context.availableTables.length > 0) {
-      context.availableTables.forEach((tableName) => {
-        const tableInfo = schema.tables.get(tableName)
-        if (tableInfo) {
-          // Parse table name to handle 3-level hierarchy
-          const parts = tableName.split('.')
-          let displayTableName: string
-
-          if (parts.length === 3) {
-            // 3-level: database.schema.table -> show as schema.table
-            const [database, schema, table] = parts
-            displayTableName = `${schema}.${table}`
-          } else if (parts.length === 2) {
-            // 2-level: schema.table -> use as is
-            displayTableName = tableName
-          } else {
-            // 1-level: table -> assume public schema
-            displayTableName = `public.${tableName}`
-          }
-
-          tableInfo.columns.forEach((column) => {
-            const qualifiedName = `${displayTableName}.${column.name}`
-
-            if (!processedColumns.has(column.name)) {
-              suggestions.push({
-                label: column.name,
-                kind: this.monaco.languages.CompletionItemKind.Field,
-                insertText: this.formatIdentifier(column.name),
-                detail: `${column.type}${column.nullable ? ' (nullable)' : ' NOT NULL'}`,
-                documentation: `Column from ${displayTableName}`,
-                sortText: '4' + column.name,
-                range
-              })
-              processedColumns.add(column.name)
-            }
-
-            suggestions.push({
-              label: qualifiedName,
-              kind: this.monaco.languages.CompletionItemKind.Field,
-              insertText: `${this.formatIdentifier(displayTableName)}.${this.formatIdentifier(column.name)}`,
-              detail: column.type,
-              documentation: `Fully qualified column name`,
-              sortText: '5' + qualifiedName,
-              range: {
-                startLineNumber: position.lineNumber,
-                startColumn: position.column,
-                endLineNumber: position.lineNumber,
-                endColumn: position.column
-              }
-            })
-          })
-        }
-      })
-
-      context.tableAliases.forEach((tableName, alias) => {
-        if (alias !== tableName) {
-          const tableInfo = schema.tables.get(tableName)
-          if (tableInfo) {
-            // Parse table name for display
-            const parts = tableName.split('.')
-            let displayTableName: string
-
-            if (parts.length === 3) {
-              const [database, schema, table] = parts
-              displayTableName = `${schema}.${table}`
-            } else {
-              displayTableName = tableName
-            }
-
-            tableInfo.columns.forEach((column) => {
-              const aliasedName = `${alias}.${column.name}`
-              suggestions.push({
-                label: aliasedName,
-                kind: this.monaco.languages.CompletionItemKind.Field,
-                insertText: `${this.formatIdentifier(alias)}.${this.formatIdentifier(column.name)}`,
-                detail: column.type,
-                documentation: `Column from ${displayTableName} (aliased as ${alias})`,
-                sortText: '6' + aliasedName,
-                range
-              })
-            })
-          }
-        }
-      })
-    }
-
-    return suggestions
-  }
-
-  getDatabaseSpecificDataTypes(): string[] {
-    return [
-      'SERIAL',
-      'BIGSERIAL',
-      'SMALLSERIAL',
-      'UUID',
-      'JSON',
-      'JSONB',
-      'HSTORE',
-      'ARRAY',
-      'INET',
-      'CIDR',
-      'MACADDR',
-      'MACADDR8',
-      'POINT',
-      'LINE',
-      'LSEG',
-      'BOX',
-      'PATH',
-      'POLYGON',
-      'CIRCLE',
-      'MONEY',
-      'BYTEA',
-      'BIT',
-      'VARBIT',
-      'TSVECTOR',
-      'TSQUERY',
-      'XML',
-      'INT4RANGE',
-      'INT8RANGE',
-      'NUMRANGE',
-      'TSRANGE',
-      'TSTZRANGE',
-      'DATERANGE',
-      'INT4MULTIRANGE',
-      'INT8MULTIRANGE',
-      'NUMMULTIRANGE',
-      'TSMULTIRANGE',
-      'TSTZMULTIRANGE',
-      'DATEMULTIRANGE',
-      'TIMESTAMPTZ',
-      'TIMETZ'
-    ]
   }
 }
