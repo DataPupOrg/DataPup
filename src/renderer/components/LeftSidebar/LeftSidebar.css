@@ -42,16 +42,16 @@
   opacity: 0.9;
 }
 
-.sidebar-icon-button[data-state="on"] {
+.sidebar-icon-button[data-state='on'] {
   background: var(--gray-3);
   color: var(--accent-11);
 }
 
-.sidebar-icon-button[data-state="on"] svg {
+.sidebar-icon-button[data-state='on'] svg {
   opacity: 1;
 }
 
-.sidebar-icon-button[data-state="on"]::after {
+.sidebar-icon-button[data-state='on']::after {
   content: '';
   position: absolute;
   bottom: -2px;

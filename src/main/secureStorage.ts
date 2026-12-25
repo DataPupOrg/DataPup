@@ -213,19 +213,6 @@ class SecureStorage {
     return true
   }
 
-  // Test the encryption/decryption
-  testEncryption(): boolean {
-    try {
-      const testData = 'test-password-123'
-      const encrypted = this.encrypt(testData)
-      const decrypted = this.decrypt(encrypted)
-      return testData === decrypted
-    } catch (error) {
-      console.error('Encryption test failed:', error)
-      return false
-    }
-  }
-
   // Generic key-value storage methods
   private getGenericStoragePath(): string {
     return join(app.getPath('userData'), 'generic-storage.json')

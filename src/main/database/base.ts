@@ -7,13 +7,16 @@ import {
   InsertResult,
   UpdateResult,
   DeleteResult,
-  TableSchema,
   DatabaseCapabilities,
   TransactionHandle,
   BulkOperation,
   BulkOperationResult,
   TableQueryOptions,
-  TableFilter
+  TableFilter,
+  DatabasesResult,
+  TablesResult,
+  TableColumnsResult,
+  TableSchemaResult
 } from './interface'
 
 export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
@@ -98,11 +101,11 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     }
   }
 
-  abstract query(connectionId: string, sql: string): Promise<QueryResult>
+  abstract query(connectionId: string, sql: string, sessionId?: string): Promise<QueryResult>
 
   async cancelQuery(
-    connectionId: string,
-    queryId: string
+    _connectionId: string,
+    _queryId: string
   ): Promise<{ success: boolean; message: string }> {
     return {
       success: false,
@@ -186,11 +189,28 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
 
   protected escapeValue(value: any): string {
     if (value === null || value === undefined) return 'NULL'
-    if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`
+    if (typeof value === 'string') return this.quoteString(value)
     if (typeof value === 'number') return value.toString()
     if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE'
     if (value instanceof Date) return `'${value.toISOString()}'`
-    return `'${String(value).replace(/'/g, "''")}'`
+    return this.quoteString(String(value))
+  }
+
+  protected quoteString(value: string): string {
+    return `'${value.replace(/'/g, "''")}'`
+  }
+
+  // Row edits treat an empty cell as NULL and store objects as JSON
+  protected escapeRowValue(value: any): string {
+    if (value === null || value === undefined || value === '') return 'NULL'
+    if (typeof value === 'string') return this.quoteString(value)
+    if (typeof value === 'object') return this.quoteString(JSON.stringify(value))
+    if (typeof value === 'boolean') return value ? '1' : '0'
+    return String(value)
+  }
+
+  protected buildAssignments(values: Record<string, any>): string[] {
+    return Object.entries(values).map(([col, val]) => `${col} = ${this.escapeRowValue(val)}`)
   }
 
   async insertRow(
@@ -199,25 +219,11 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     data: Record<string, any>,
     database?: string
   ): Promise<InsertResult> {
-    // Default implementation - can be overridden by specific database managers
-    const columns = Object.keys(data)
-    const values = Object.values(data)
-
     const qualifiedTable = database ? `${database}.${table}` : table
+    const values = Object.values(data).map((value) => this.escapeRowValue(value))
+    const sql = `INSERT INTO ${qualifiedTable} (${Object.keys(data).join(', ')}) VALUES (${values.join(', ')})`
 
-    // Note: This is a basic implementation. Real implementations should use parameterized queries
-    const escapedValues = values
-      .map((v) => {
-        if (v === null || v === undefined || v === '') return 'NULL'
-        if (typeof v === 'string') return `'${v.replace(/'/g, "''")}'`
-        if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, "''")}'`
-        if (typeof v === 'boolean') return v ? '1' : '0'
-        return v
-      })
-      .join(', ')
-    const finalSql = `INSERT INTO ${qualifiedTable} (${columns.join(', ')}) VALUES (${escapedValues})`
-
-    const result = await this.query(connectionId, finalSql)
+    const result = await this.query(connectionId, sql)
     return result as InsertResult
   }
 
@@ -228,22 +234,8 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     updates: Record<string, any>,
     database?: string
   ): Promise<UpdateResult> {
-    const escapeValue = (val: any) => {
-      if (val === null || val === undefined || val === '') return 'NULL'
-      if (typeof val === 'string') return `'${val.replace(/'/g, "''")}'`
-      if (typeof val === 'object') return `'${JSON.stringify(val).replace(/'/g, "''")}'`
-      if (typeof val === 'boolean') return val ? '1' : '0'
-      return val
-    }
-
-    const setClauses = Object.entries(updates).map(([col, val]) => {
-      return `${col} = ${escapeValue(val)}`
-    })
-
-    const whereClauses = Object.entries(primaryKey).map(([col, val]) => {
-      return `${col} = ${escapeValue(val)}`
-    })
-
+    const setClauses = this.buildAssignments(updates)
+    const whereClauses = this.buildAssignments(primaryKey)
     const qualifiedTable = database ? `${database}.${table}` : table
     const sql = `UPDATE ${qualifiedTable} SET ${setClauses.join(', ')} WHERE ${whereClauses.join(' AND ')}`
 
@@ -257,18 +249,7 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     primaryKey: Record<string, any>,
     database?: string
   ): Promise<DeleteResult> {
-    const escapeValue = (val: any) => {
-      if (val === null || val === undefined || val === '') return 'NULL'
-      if (typeof val === 'string') return `'${val.replace(/'/g, "''")}'`
-      if (typeof val === 'object') return `'${JSON.stringify(val).replace(/'/g, "''")}'`
-      if (typeof val === 'boolean') return val ? '1' : '0'
-      return val
-    }
-
-    const whereClauses = Object.entries(primaryKey).map(([col, val]) => {
-      return `${col} = ${escapeValue(val)}`
-    })
-
+    const whereClauses = this.buildAssignments(primaryKey)
     const qualifiedTable = database ? `${database}.${table}` : table
     const sql = `DELETE FROM ${qualifiedTable} WHERE ${whereClauses.join(' AND ')}`
 
@@ -276,26 +257,21 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     return result as DeleteResult
   }
 
-  abstract getDatabases(
-    connectionId: string
-  ): Promise<{ success: boolean; databases?: string[]; message: string }>
+  abstract getDatabases(connectionId: string): Promise<DatabasesResult>
 
-  abstract getTables(
-    connectionId: string,
-    database?: string
-  ): Promise<{ success: boolean; tables?: string[]; message: string }>
+  abstract getTables(connectionId: string, database?: string): Promise<TablesResult>
 
   abstract getTableSchema(
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: any[]; message: string }>
+  ): Promise<TableColumnsResult>
 
   abstract getTableFullSchema(
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: TableSchema; message: string }>
+  ): Promise<TableSchemaResult>
 
   getConnectionInfo(
     connectionId: string
@@ -315,12 +291,11 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     return Array.from(this.connections.keys())
   }
 
-  // Transaction support - default implementations
-  async supportsTransactions(connectionId: string): Promise<boolean> {
+  async supportsTransactions(_connectionId: string): Promise<boolean> {
     return this.getCapabilities().supportsTransactions
   }
 
-  async beginTransaction(connectionId: string): Promise<TransactionHandle> {
+  async beginTransaction(_connectionId: string): Promise<TransactionHandle> {
     throw new Error('Transactions not supported by this database')
   }
 
@@ -328,143 +303,79 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     connectionId: string,
     operations: BulkOperation[]
   ): Promise<BulkOperationResult> {
-    // Check if database supports transactions
-    const hasTransactionSupport = await this.supportsTransactions(connectionId)
+    if (!(await this.supportsTransactions(connectionId))) {
+      return this.executeWithoutTransaction(connectionId, operations)
+    }
 
-    if (hasTransactionSupport) {
-      // Try to use transactions
-      try {
-        await this.query(connectionId, 'BEGIN TRANSACTION')
-
-        const results: QueryResult[] = []
-        let allSuccess = true
-
-        for (const op of operations) {
-          try {
-            let result: QueryResult
-            switch (op.type) {
-              case 'insert':
-                result = await this.insertRow(connectionId, op.table, op.data!, op.database)
-                break
-              case 'update':
-                result = await this.updateRow(
-                  connectionId,
-                  op.table,
-                  op.primaryKey || op.where!,
-                  op.data!,
-                  op.database
-                )
-                break
-              case 'delete':
-                result = await this.deleteRow(
-                  connectionId,
-                  op.table,
-                  op.primaryKey || op.where!,
-                  op.database
-                )
-                break
-            }
-            results.push(result)
-            if (!result.success) {
-              allSuccess = false
-              break
-            }
-          } catch (error) {
-            allSuccess = false
-            results.push({
-              success: false,
-              message: `${op.type} operation failed`,
-              error: error instanceof Error ? error.message : 'Unknown error'
-            })
-            break
-          }
-        }
-
-        if (allSuccess) {
-          await this.query(connectionId, 'COMMIT')
-
-          // Don't try to fetch updated data - let the client handle refreshing
-          let updatedData: any[] | undefined = undefined
-
-          return {
-            success: true,
-            results,
-            data: updatedData
-          }
-        } else {
-          await this.query(connectionId, 'ROLLBACK')
-          return {
-            success: false,
-            results,
-            error: 'Transaction rolled back due to errors'
-          }
-        }
-      } catch (error) {
-        // Try to rollback if possible
-        try {
-          await this.query(connectionId, 'ROLLBACK')
-        } catch (rollbackError) {
-          // Ignore rollback errors
-        }
-
-        // Fall back to non-transactional execution
-        return this.executeBulkOperationsWithoutTransaction(connectionId, operations)
+    try {
+      const begin = await this.query(connectionId, 'BEGIN TRANSACTION')
+      if (!begin.success) {
+        return this.executeWithoutTransaction(connectionId, operations)
       }
-    } else {
-      // Execute without transactions
-      return this.executeBulkOperationsWithoutTransaction(connectionId, operations)
+
+      const results: QueryResult[] = []
+      for (const operation of operations) {
+        const result = await this.executeOperation(connectionId, operation)
+        results.push(result)
+        if (!result.success) {
+          await this.query(connectionId, 'ROLLBACK')
+          return { success: false, results, error: 'Transaction rolled back due to errors' }
+        }
+      }
+
+      const commit = await this.query(connectionId, 'COMMIT')
+      if (!commit.success) {
+        return { success: false, results: [commit], error: commit.error || commit.message }
+      }
+      return { success: true, results }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return {
+        success: false,
+        results: [{ success: false, message: 'Transaction failed', error: message }],
+        error: message
+      }
     }
   }
 
-  private async executeBulkOperationsWithoutTransaction(
+  private async executeOperation(
+    connectionId: string,
+    operation: BulkOperation
+  ): Promise<QueryResult> {
+    const { type, table, data = {}, database } = operation
+    const key = operation.primaryKey || operation.where || {}
+
+    try {
+      switch (type) {
+        case 'insert':
+          return await this.insertRow(connectionId, table, data, database)
+        case 'update':
+          return await this.updateRow(connectionId, table, key, data, database)
+        case 'delete':
+          return await this.deleteRow(connectionId, table, key, database)
+      }
+    } catch (error) {
+      return {
+        success: false,
+        message: `${type} operation failed`,
+        error: error instanceof Error ? error.message : 'Unknown error'
+      }
+    }
+  }
+
+  private async executeWithoutTransaction(
     connectionId: string,
     operations: BulkOperation[]
   ): Promise<BulkOperationResult> {
     const results: QueryResult[] = []
-
-    for (const op of operations) {
-      try {
-        let result: QueryResult
-        switch (op.type) {
-          case 'insert':
-            result = await this.insertRow(connectionId, op.table, op.data!, op.database)
-            break
-          case 'update':
-            result = await this.updateRow(
-              connectionId,
-              op.table,
-              op.primaryKey || op.where!,
-              op.data!,
-              op.database
-            )
-            break
-          case 'delete':
-            result = await this.deleteRow(
-              connectionId,
-              op.table,
-              op.primaryKey || op.where!,
-              op.database
-            )
-            break
-        }
-        results.push(result)
-      } catch (error) {
-        results.push({
-          success: false,
-          message: `${op.type} operation failed`,
-          error: error instanceof Error ? error.message : 'Unknown error'
-        })
-      }
+    for (const operation of operations) {
+      results.push(await this.executeOperation(connectionId, operation))
     }
-
-    // Don't try to fetch updated data - let the client handle refreshing
-    let updatedData: any[] | undefined = undefined
 
     return {
       success: results.every((r) => r.success),
       results,
-      warning: 'Operations executed without transaction support',
-      data: updatedData
+      warning: 'Operations executed without transaction support'
     }
   }
 

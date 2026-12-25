@@ -254,11 +254,7 @@ interface ChatContextType {
   clearChat: () => void
 
   // AI Operations
-  sendMessage: (
-    content: string,
-    context: AIContext,
-    onExecuteQuery?: (query: string) => void
-  ) => Promise<void>
+  sendMessage: (content: string, context: AIContext) => Promise<void>
   handleApiKeySubmit: (key: string, provider: AIProvider) => Promise<void>
 }
 
@@ -337,7 +333,7 @@ export function ChatProvider({ children, connectionId }: ChatProviderProps) {
 
   // Listen for tool call events from backend
   useEffect(() => {
-    const handleToolCall = (event: any, data: any) => {
+    const handleToolCall = (_event: any, data: any) => {
       const toolMessage: Message = {
         id: `tool-${Date.now()}-${Math.random()}`,
         role: 'tool',
@@ -413,11 +409,7 @@ export function ChatProvider({ children, connectionId }: ChatProviderProps) {
     sessionIdRef.current = `session-${connectionId}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
   }
 
-  const sendMessage = async (
-    content: string,
-    context: AIContext,
-    onExecuteQuery?: (query: string) => void
-  ) => {
+  const sendMessage = async (content: string, context: AIContext) => {
     if (!content.trim() || isLoading) return
 
     const userInput = content.trim()

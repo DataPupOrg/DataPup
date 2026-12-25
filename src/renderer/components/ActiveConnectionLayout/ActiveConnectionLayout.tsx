@@ -104,7 +104,6 @@ export function ActiveConnectionLayout({
           <Panel defaultSize={20} minSize={15} maxSize={40} className="explorer-panel">
             <LeftSidebar
               connectionId={connectionId}
-              connectionName={connectionName}
               onTableDoubleClick={handleOpenTableTab}
               onSelectQuery={handleSelectQuery}
               onRunQuery={handleRunQuery}
@@ -119,7 +118,6 @@ export function ActiveConnectionLayout({
             <QueryWorkspace
               ref={queryWorkspaceRef}
               connectionId={connectionId}
-              connectionName={connectionName}
               onOpenTableTab={handleOpenTableTab}
               onRegisterNewTabHandler={(handler) => {
                 newTabHandlerRef.current = handler

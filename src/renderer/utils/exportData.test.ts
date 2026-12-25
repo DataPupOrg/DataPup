@@ -1,33 +1,71 @@
-import { test } from 'node:test'
-import assert from 'node:assert/strict'
-import { toCSV } from './exportData.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { exportToCSV, exportToJSON, exportToSQL, toCSV } from './exportData'
 
-test('toCSV writes a header row and one line per record', () => {
-  assert.equal(
-    toCSV([
-      { id: 1, name: 'a' },
-      { id: 2, name: 'b' }
-    ]),
-    'id,name\n1,a\n2,b'
-  )
+let downloaded: Blob | undefined
+const link = { href: '', download: '', click: vi.fn() }
+
+beforeEach(() => {
+  downloaded = undefined
+  vi.useFakeTimers()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+    downloaded = blob as Blob
+    return 'blob:test'
+  })
+  vi.stubGlobal('document', {
+    createElement: () => link,
+    body: { appendChild: vi.fn(), removeChild: vi.fn() }
+  })
 })
 
-test('toCSV writes null and undefined as empty fields', () => {
-  assert.equal(toCSV([{ a: null, b: undefined, c: 0, d: false }]), 'a,b,c,d\n,,0,false')
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
-test('toCSV quotes fields containing commas, quotes and line breaks', () => {
-  assert.equal(toCSV([{ a: 'x,y', b: 'say "hi"' }]), 'a,b\n"x,y","say ""hi"""')
-  assert.equal(toCSV([{ a: 'l1\nl2', b: 'l1\rl2' }]), 'a,b\n"l1\nl2","l1\rl2"')
+describe('exportToCSV', () => {
+  it('quotes commas, quotes and newlines, and leaves nulls empty', async () => {
+    exportToCSV([{ id: 1, note: 'a, "b"\nc', missing: null }], 'users.csv')
+
+    expect(await downloaded!.text()).toBe('id,note,missing\n1,"a, ""b""\nc",')
+    expect(link.download).toBe('users.csv')
+  })
+
+  it('does nothing without rows', () => {
+    exportToCSV([])
+    expect(downloaded).toBeUndefined()
+  })
 })
 
-test('toCSV quotes header names when needed', () => {
-  assert.equal(toCSV([{ 'count(a, b)': 1 }]), '"count(a, b)"\n1')
+describe('toCSV', () => {
+  it('quotes carriage returns and header names', () => {
+    expect(toCSV([{ 'count(a, b)': 'l1\rl2' }])).toBe('"count(a, b)"\n"l1\rl2"')
+  })
+
+  it('writes objects and arrays as JSON and dates as ISO strings', () => {
+    const row = { o: { k: 'v' }, list: [1, 2], at: new Date('2024-01-02T03:04:05.000Z') }
+    expect(toCSV([row])).toBe('o,list,at\n"{""k"":""v""}","[1,2]",2024-01-02T03:04:05.000Z')
+  })
+
+  it('keeps zero and false', () => {
+    expect(toCSV([{ a: 0, b: false, c: undefined }])).toBe('a,b,c\n0,false,')
+  })
 })
 
-test('toCSV serializes objects, arrays and dates', () => {
-  assert.equal(
-    toCSV([{ o: { k: 'v' }, arr: [1, 2], d: new Date('2024-01-02T03:04:05.000Z') }]),
-    'o,arr,d\n"{""k"":""v""}","[1,2]",2024-01-02T03:04:05.000Z'
-  )
+describe('exportToJSON', () => {
+  it('writes the rows as JSON', async () => {
+    const rows = [{ id: 1, tags: ['a'] }]
+    exportToJSON(rows)
+    expect(JSON.parse(await downloaded!.text())).toEqual(rows)
+  })
+})
+
+describe('exportToSQL', () => {
+  it('escapes values by type', async () => {
+    exportToSQL([{ id: 1, name: "O'Brien", active: true, note: null }], 'users')
+    expect(await downloaded!.text()).toBe(
+      "INSERT INTO users (id, name, active, note) VALUES (1, 'O''Brien', TRUE, NULL);"
+    )
+  })
 })
