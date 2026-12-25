@@ -1,0 +1,82 @@
+name: Release
+
+# Run this by hand on main to build the installers and put them in a draft
+# release. Nothing is public until someone publishes the draft.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - electron.vite.config.ts
+      - vitest.packaged.config.ts
+      - build/**
+      - e2e/**
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # DuckDB installs only the binary for the machine it runs on, so each
+        # Mac build needs its own processor.
+        os: [macos-15, macos-15-intel, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist -- --publish never
+      - name: Check the Mac signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict dist/mac*/DataPup.app
+      - name: Test the packaged app
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:packaged
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: dist/DataPup-*.*
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Create or update the draft
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          cd installers
+          rm -f *.blockmap
+          sha256sum DataPup-* > SHA256SUMS.txt
+
+          if ! is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          elif [ "$is_draft" = true ]; then
+            gh release edit "$tag" --draft --target "$GITHUB_SHA"
+          else
+            echo "::error::$tag is already public. Raise the version in package.json."
+            exit 1
+          fi
+          gh release upload "$tag" * --clobber

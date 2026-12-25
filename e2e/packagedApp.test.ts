@@ -1,0 +1,150 @@
+import { createCipheriv, createHash, randomBytes } from 'crypto'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join, resolve } from 'path'
+import { DuckDBInstance } from '@duckdb/node-api'
+import Database from 'better-sqlite3'
+import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import packageJson from '../package.json'
+
+const APP_PATHS: Partial<Record<NodeJS.Platform, string[]>> = {
+  darwin: ['mac-arm64', 'mac'].map((dir) => `${dir}/DataPup.app/Contents/MacOS/DataPup`),
+  linux: ['linux-unpacked/data-pup'],
+  win32: ['win-unpacked/DataPup.exe']
+}
+
+const PASSWORD = 'correct horse: ✓'
+
+let folder: string
+let app: ElectronApplication | undefined
+
+function findApp(): string {
+  const paths = (APP_PATHS[process.platform] ?? []).map((path) =>
+    resolve(__dirname, '../dist', path)
+  )
+  const found = paths.find((path) => existsSync(path))
+  if (!found) throw new Error('No packaged app in dist. Run "npm run dist" first.')
+  return found
+}
+
+async function start(userData: string): Promise<Page> {
+  const args = [`--user-data-dir=${userData}`]
+  // The unpacked Linux build has no root-owned sandbox helper.
+  if (process.platform === 'linux') args.push('--no-sandbox')
+  app = await _electron.launch({ executablePath: findApp(), args })
+  return app.firstWindow()
+}
+
+async function stop() {
+  await app?.close()
+  app = undefined
+}
+
+/** Encrypts the way releases up to v0.0.2-alpha did. */
+function encryptLegacy(text: string, userData: string): string {
+  const key = createHash('sha256').update(`${userData}-data-pup-1.0.0`).digest('hex').slice(0, 32)
+  const iv = randomBytes(16)
+  const cipher = createCipheriv('aes-256-cbc', key, iv)
+  return `${iv.toString('hex')}:${cipher.update(text, 'utf8', 'hex')}${cipher.final('hex')}`
+}
+
+const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
+
+beforeAll(async () => {
+  folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'datapup-')))
+
+  const sqlite = new Database(join(folder, 'shop.db'))
+  sqlite.exec("CREATE TABLE treats (name TEXT); INSERT INTO treats VALUES ('bone'), ('ball')")
+  sqlite.close()
+
+  const duckdb = await DuckDBInstance.create(join(folder, 'shop.duckdb'))
+  const connection = await duckdb.connect()
+  await connection.run("CREATE TABLE treats AS SELECT unnest(['bone', 'ball', 'stick']) AS name")
+  connection.closeSync()
+  duckdb.closeSync()
+})
+
+afterEach(stop)
+
+afterAll(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
+
+describe('packaged app', () => {
+  it('opens on the start screen with the right name and version', async () => {
+    const page = await start(join(folder, 'first-launch'))
+
+    await page.getByText('New connection').waitFor()
+    expect(await app!.evaluate(({ app }) => [app.getName(), app.getVersion()])).toEqual([
+      'DataPup',
+      packageJson.version
+    ])
+  })
+
+  it.each([
+    ['sqlite', 'shop.db', 2],
+    ['duckdb', 'shop.duckdb', 3]
+  ])('queries a %s file', async (type, file, rows) => {
+    const page = await start(join(folder, type))
+
+    const result = await page.evaluate(
+      async (config) => {
+        const { api } = window as any
+        const connected = await api.database.connect(config)
+        if (!connected.success) return connected
+        return api.database.query(connected.connectionId, 'SELECT name FROM treats')
+      },
+      { type, host: '', port: 0, username: '', password: '', database: join(folder, file) }
+    )
+
+    expect(result).toMatchObject({ success: true })
+    expect(result.data).toHaveLength(rows)
+  })
+
+  it('keeps connections, passwords and API keys saved by v0.0.2-alpha', async () => {
+    const profile = join(folder, 'upgrade')
+    await start(profile)
+    const userData = await app!.evaluate(({ app }) => app.getPath('userData'))
+    await stop()
+
+    const connectionsFile = join(userData, 'connections.json')
+    const keysFile = join(userData, 'generic-storage.json')
+    const saved = {
+      id: 'conn_1',
+      name: 'Old shop',
+      type: 'sqlite',
+      host: '',
+      port: 0,
+      database: join(folder, 'shop.db'),
+      username: '',
+      createdAt: '2025-08-13T06:02:20.000Z'
+    }
+    const encryptedPassword = encryptLegacy(PASSWORD, userData)
+    writeFileSync(connectionsFile, JSON.stringify([{ ...saved, encryptedPassword }]))
+    writeFileSync(
+      keysFile,
+      JSON.stringify({ 'ai-api-key-claude': encryptLegacy('old-key', userData) })
+    )
+
+    const page = await start(profile)
+    await page.getByText('Old shop').click()
+    await page.getByRole('button', { name: 'Disconnect' }).waitFor()
+
+    expect(
+      await page.evaluate(() => (window as any).api.secureStorage.has('ai-api-key-claude'))
+    ).toBe(true)
+    const [connection] = readJson(connectionsFile)
+    expect(connection).toMatchObject(saved)
+
+    // Linux without a keyring falls back to a key in the profile, which unit tests cover.
+    const usesKeychain = await page.evaluate(() => (window as any).api.secureStorage.hasKeychain())
+    if (process.platform !== 'linux') expect(usesKeychain).toBe(true)
+    expect(connection.encryptedPassword).toMatch(usesKeychain ? /^safe:/ : /^local:/)
+    if (usesKeychain) {
+      const password = await app!.evaluate(
+        ({ safeStorage }, value) => safeStorage.decryptString(Buffer.from(value, 'base64')),
+        connection.encryptedPassword.slice('safe:'.length)
+      )
+      expect(password).toBe(PASSWORD)
+    }
+  })
+})
