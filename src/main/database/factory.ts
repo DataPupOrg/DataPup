@@ -2,6 +2,8 @@ import { DatabaseManagerInterface } from './interface'
 import { ClickHouseManager } from './clickhouse'
 import { PostgreSQLManager } from './postgresql'
 import { MySQLManager } from './mysql'
+import { SQLiteManager } from './sqlite'
+import { DuckDBManager } from './duckdb'
 
 class DatabaseManagerFactory {
   private managers: Map<string, DatabaseManagerInterface> = new Map()
@@ -11,6 +13,8 @@ class DatabaseManagerFactory {
     this.managers.set('clickhouse', new ClickHouseManager())
     this.managers.set('postgresql', new PostgreSQLManager())
     this.managers.set('mysql', new MySQLManager())
+    this.managers.set('sqlite', new SQLiteManager())
+    this.managers.set('duckdb', new DuckDBManager())
   }
 
   getManager(databaseType: string): DatabaseManagerInterface | null {
