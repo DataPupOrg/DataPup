@@ -2,8 +2,9 @@
   "name": "data-pup",
   "version": "1.0.0",
   "main": "./out/main/index.js",
+  "desktopName": "DataPup.desktop",
   "scripts": {
-    "postinstall": "install-electron --no",
+    "postinstall": "node scripts/install-electron.js",
     "predev": "node scripts/check-deps.js",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -40,12 +41,6 @@
     },
     "files": [
       "out/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": "build/icons",
-        "to": "icons"
-      }
     ],
     "mac": {
       "category": "public.app-category.developer-tools",
@@ -87,7 +82,14 @@
     "linux": {
       "target": "AppImage",
       "icon": "build/icons/icon.png",
-      "category": "Development"
+      "category": "Development",
+      "syncDesktopName": true,
+      "extraResources": [
+        {
+          "from": "build/icons/icon.png",
+          "to": "icon.png"
+        }
+      ]
     }
   },
   "devDependencies": {
