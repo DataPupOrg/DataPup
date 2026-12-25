@@ -9,6 +9,7 @@ interface ConnectionValues {
   username: string
   password: string
   secure: boolean
+  allowSelfSigned: boolean
 }
 
 interface ConnectionFieldsProps {
@@ -121,6 +122,18 @@ export function ConnectionFields({
           />
           <Label htmlFor="secure-connection" size="2">
             Use secure connection ({secure.label})
+          </Label>
+        </Flex>
+      )}
+      {secure && values.secure && (
+        <Flex align="center" gap="2">
+          <Checkbox
+            id="allow-self-signed"
+            checked={values.allowSelfSigned}
+            onCheckedChange={(checked) => onChange({ allowSelfSigned: checked === true })}
+          />
+          <Label htmlFor="allow-self-signed" size="2">
+            Accept a certificate that cannot be verified, such as a self-signed one
           </Label>
         </Flex>
       )}

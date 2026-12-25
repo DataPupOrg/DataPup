@@ -66,12 +66,9 @@ class MySQLManager extends BaseDatabaseManager {
 
       // Handle SSL configuration
       if (config.ssl || config.secure) {
-        // For MySQL2, SSL can be configured as an object
-        // Using a minimal SSL configuration that works for most cases
-        // This allows SSL connections without strict certificate validation
-        connectionConfig.ssl = {
-          rejectUnauthorized: false
-        }
+        connectionConfig.ssl = config.allowSelfSigned
+          ? { rejectUnauthorized: false }
+          : { rejectUnauthorized: true, verifyIdentity: true }
       }
 
       // Create connection

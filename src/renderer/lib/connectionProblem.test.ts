@@ -16,6 +16,15 @@ describe('describeConnectionProblem', () => {
     ['connect ECONNREFUSED 10.0.0.1:5432', 'Nothing answered at db.internal:5432'],
     ['timeout expired', 'No answer from db.internal:5432'],
     ['connect ETIMEDOUT', 'No answer from db.internal:5432'],
+    [
+      'The saved password can no longer be read. Edit the connection and enter it again.',
+      "I can't read the saved password"
+    ],
+    ['self-signed certificate', "I can't verify the certificate of db.internal"],
+    [
+      "Hostname/IP does not match certificate's altnames",
+      "I can't verify the certificate of db.internal"
+    ],
     ['The server does not support SSL connections', 'The secure connection failed'],
     ['password authentication failed for user "pup"', "PostgreSQL didn't accept the login"],
     ["Access denied for user 'pup'@'localhost'", "PostgreSQL didn't accept the login"],

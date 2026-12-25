@@ -54,7 +54,6 @@ const api = {
   },
   connections: {
     getAll: () => ipcRenderer.invoke('connections:getAll'),
-    getById: (id: string) => ipcRenderer.invoke('connections:getById', id),
     delete: (id: string) => ipcRenderer.invoke('connections:delete', id),
     updateLastUsed: (id: string) => ipcRenderer.invoke('connections:updateLastUsed', id),
     update: (id: string, updates: any) => ipcRenderer.invoke('connections:update', id, updates)
@@ -74,7 +73,8 @@ const api = {
     return () => {}
   },
   secureStorage: {
-    get: (key: string) => ipcRenderer.invoke('secureStorage:get', key),
+    has: (key: string) => ipcRenderer.invoke('secureStorage:has', key),
+    hasKeychain: () => ipcRenderer.invoke('secureStorage:hasKeychain'),
     set: (key: string, value: string) => ipcRenderer.invoke('secureStorage:set', key, value),
     delete: (key: string) => ipcRenderer.invoke('secureStorage:delete', key)
   },

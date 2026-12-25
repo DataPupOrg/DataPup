@@ -7,39 +7,62 @@ export interface OsCipher {
 }
 
 const OS_PREFIX = 'safe:'
+const LOCAL_PREFIX = 'local:'
+const IV_LENGTH = 12
+const TAG_LENGTH = 16
 
 /**
- * Encrypts secrets with the OS keychain when it is available and falls back
- * to the legacy AES key otherwise. Values written by either scheme stay
- * readable: keychain values carry the `safe:` prefix, legacy values are
- * `<iv hex>:<ciphertext hex>`.
+ * Encrypts secrets with the OS keychain, or with a random key kept on this
+ * computer when there is no keychain. Values without a prefix come from older
+ * releases, whose key can be guessed. They are only ever read.
  */
-export function createPasswordCipher(legacyKey: string, osCipher: OsCipher) {
-  const key = Buffer.from(legacyKey.slice(0, 32))
+export function createPasswordCipher(
+  legacyKey: string,
+  osCipher: OsCipher,
+  getLocalKey: () => Buffer
+) {
+  const encryptLocal = (text: string): string => {
+    const iv = randomBytes(IV_LENGTH)
+    const cipher = createCipheriv('aes-256-gcm', getLocalKey(), iv)
+    const encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()])
+    return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64')
+  }
 
-  const encryptLegacy = (text: string): string => {
-    const iv = randomBytes(16)
-    const cipher = createCipheriv('aes-256-cbc', key, iv)
-    return iv.toString('hex') + ':' + cipher.update(text, 'utf8', 'hex') + cipher.final('hex')
+  const decryptLocal = (value: string): string => {
+    const data = Buffer.from(value, 'base64')
+    const decipher = createDecipheriv('aes-256-gcm', getLocalKey(), data.subarray(0, IV_LENGTH), {
+      authTagLength: TAG_LENGTH
+    })
+    decipher.setAuthTag(data.subarray(IV_LENGTH, IV_LENGTH + TAG_LENGTH))
+    const encrypted = data.subarray(IV_LENGTH + TAG_LENGTH)
+    return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8')
   }
 
   const decryptLegacy = (value: string): string => {
     const [ivHex, encrypted] = value.split(':')
+    const key = Buffer.from(legacyKey.slice(0, 32))
     const decipher = createDecipheriv('aes-256-cbc', key, Buffer.from(ivHex, 'hex'))
     return decipher.update(encrypted, 'hex', 'utf8') + decipher.final('utf8')
   }
 
   return {
-    isLegacy: (value: string): boolean => !value.startsWith(OS_PREFIX),
+    /** Whether a value should be encrypted again with the best key available now. */
+    isOutdated: (value: string): boolean =>
+      !value.startsWith(OS_PREFIX) &&
+      (osCipher.isEncryptionAvailable() || !value.startsWith(LOCAL_PREFIX)),
 
     encrypt(text: string): string {
-      if (!osCipher.isEncryptionAvailable()) return encryptLegacy(text)
-      return OS_PREFIX + osCipher.encryptString(text).toString('base64')
+      return osCipher.isEncryptionAvailable()
+        ? OS_PREFIX + osCipher.encryptString(text).toString('base64')
+        : LOCAL_PREFIX + encryptLocal(text)
     },
 
     decrypt(value: string): string {
-      if (!value.startsWith(OS_PREFIX)) return decryptLegacy(value)
-      return osCipher.decryptString(Buffer.from(value.slice(OS_PREFIX.length), 'base64'))
+      if (value.startsWith(OS_PREFIX)) {
+        return osCipher.decryptString(Buffer.from(value.slice(OS_PREFIX.length), 'base64'))
+      }
+      if (value.startsWith(LOCAL_PREFIX)) return decryptLocal(value.slice(LOCAL_PREFIX.length))
+      return decryptLegacy(value)
     }
   }
 }

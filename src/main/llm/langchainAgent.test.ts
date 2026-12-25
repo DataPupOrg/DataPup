@@ -60,7 +60,9 @@ const ask = (options = {}) =>
 
 beforeEach(() => {
   events = []
-  model.create.mockImplementation(() => new ScriptedModel({ responses: [new AIMessage('')] }))
+  model.create.mockImplementation(function () {
+    return new ScriptedModel({ responses: [new AIMessage('')] })
+  })
   database.getTableSchema.mockReset().mockResolvedValue({ success: true, schema: [] })
   agent = new LangChainAgent(
     database as unknown as DatabaseManager,
@@ -101,7 +103,7 @@ describe('processQuery', () => {
   })
 
   it('returns the reason when the model fails', async () => {
-    model.create.mockImplementation(() => {
+    model.create.mockImplementation(function () {
       throw new Error('401 Incorrect API key')
     })
     expect(await ask()).toEqual({ success: false, error: '401 Incorrect API key' })
@@ -121,7 +123,7 @@ describe('row sharing', () => {
   }
 
   beforeEach(() => {
-    model.create.mockImplementation(() => {
+    model.create.mockImplementation(function () {
       const scripted = new ScriptedModel({ responses: [new AIMessage('')] })
       scripted.invoke = vi.fn().mockResolvedValue(new AIMessage('Norway.\nNext: By month?'))
       return scripted
