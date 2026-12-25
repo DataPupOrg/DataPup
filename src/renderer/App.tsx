@@ -131,7 +131,12 @@ function App() {
     setSavedConnections((prev) => prev.filter((conn) => conn.id !== connectionId))
   }
 
-  const handleConnectionSuccess = (connection: Connection) => {
+  const handleConnectionSuccess = (connection: Connection, saved = true) => {
+    if (!saved) {
+      setActiveConnection(connection)
+      return
+    }
+
     // Update saved connections (handles both new and updated connections)
     setSavedConnections((prev) => {
       const exists = prev.find((conn) => conn.id === connection.id)

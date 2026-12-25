@@ -1,6 +1,8 @@
 import Database from 'better-sqlite3'
 import { ExecutionResult, FileDatabaseManager } from './file'
-import { ColumnSchema } from './interface'
+import { ColumnSchema, TableFilter } from './interface'
+
+const NUMBER_PATTERN = /^-?\d{1,15}(\.\d+)?$/
 
 export class SQLiteManager extends FileDatabaseManager<Database.Database> {
   protected readonly type = 'sqlite'
@@ -81,6 +83,23 @@ export class SQLiteManager extends FileDatabaseManager<Database.Database> {
         isPrimaryKey: row.pk > 0
       }))
     return { success: true, schema, message: `Found ${schema.length} columns` }
+  }
+
+  // View columns can lack a declared type, and SQLite then never matches a
+  // number against text. Filter values arrive as text, so compare by stored type.
+  protected buildWhereClause(filter: TableFilter): string {
+    const clause = super.buildWhereClause(filter)
+    const values = Array.isArray(filter.value) ? filter.value : [filter.value]
+    const comparesNumbers = values.every(
+      (value) => typeof value === 'string' && NUMBER_PATTERN.test(value)
+    )
+    if (!clause || !comparesNumbers || /NULL|LIKE/.test(filter.operator)) return clause
+
+    const numbers = values.map(Number)
+    const value = Array.isArray(filter.value) ? numbers : numbers[0]
+    const numericClause = super.buildWhereClause({ ...filter, value })
+    const type = `typeof(${this.escapeIdentifier(filter.column)})`
+    return `CASE WHEN ${type} IN ('integer', 'real') THEN ${numericClause} ELSE ${clause} END`
   }
 
   protected escapeValue(value: any): string {
