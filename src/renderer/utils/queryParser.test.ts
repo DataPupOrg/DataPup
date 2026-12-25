@@ -1,48 +1,71 @@
-import { describe, expect, it } from 'vitest'
+import { expect, test } from 'vitest'
 import {
   addLimitToQuery,
   hasLimitClause,
   isSelectQuery,
+  maskCommentsAndStrings,
   mightReturnLargeResultSet
 } from './queryParser'
 
-describe('isSelectQuery', () => {
-  it.each(['SELECT 1', '  select * from users', 'WITH a AS (SELECT 1) SELECT * FROM a'])(
-    'accepts %s',
-    (query) => expect(isSelectQuery(query)).toBe(true)
-  )
+test('maskCommentsAndStrings keeps length and blanks comments and string contents', () => {
+  const query = "SELECT 'a--b', `c` /* x */ FROM t -- tail"
+  const masked = maskCommentsAndStrings(query)
+  expect(masked.length).toBe(query.length)
+  expect(masked).toBe("SELECT '    ', ` `         FROM t        ")
+})
 
-  it.each(['INSERT INTO users VALUES (1)', 'DROP TABLE users', ''])('rejects "%s"', (query) =>
-    expect(isSelectQuery(query)).toBe(false)
+test('maskCommentsAndStrings handles doubled quotes and unterminated input', () => {
+  expect(maskCommentsAndStrings("'it''s' x")).toBe("'  '' ' x")
+  expect(maskCommentsAndStrings("a 'open")).toBe("a '    ")
+  expect(maskCommentsAndStrings('a /* open')).toBe('a        ')
+})
+
+test('isSelectQuery ignores leading comments and whitespace', () => {
+  expect(isSelectQuery('  select 1')).toBe(true)
+  expect(isSelectQuery('WITH x AS (SELECT 1) SELECT * FROM x')).toBe(true)
+  expect(isSelectQuery('-- note\nSELECT 1')).toBe(true)
+  expect(isSelectQuery('/* note */ SELECT 1')).toBe(true)
+  expect(isSelectQuery('-- SELECT 1\nDELETE FROM t')).toBe(false)
+  expect(isSelectQuery('UPDATE t SET a = 1')).toBe(false)
+})
+
+test('hasLimitClause ignores LIMIT inside comments and strings', () => {
+  expect(hasLimitClause('SELECT * FROM t limit 10')).toBe(true)
+  expect(hasLimitClause('SELECT * FROM t -- LIMIT 10')).toBe(false)
+  expect(hasLimitClause("SELECT * FROM t WHERE a = 'LIMIT 10'")).toBe(false)
+  expect(hasLimitClause('SELECT rate_limit FROM t')).toBe(false)
+})
+
+test('addLimitToQuery appends a limit to plain selects', () => {
+  expect(addLimitToQuery('SELECT * FROM t', 100)).toBe('SELECT * FROM t LIMIT 100')
+  expect(addLimitToQuery('  SELECT * FROM t ;  ', 100)).toBe('SELECT * FROM t LIMIT 100')
+})
+
+test('addLimitToQuery leaves non-selects and limited queries untouched', () => {
+  expect(addLimitToQuery('DELETE FROM t', 100)).toBe('DELETE FROM t')
+  expect(addLimitToQuery('SELECT * FROM t LIMIT 5', 100)).toBe('SELECT * FROM t LIMIT 5')
+})
+
+test('addLimitToQuery places the limit before trailing comments', () => {
+  expect(addLimitToQuery('SELECT * FROM t -- note', 100)).toBe('SELECT * FROM t LIMIT 100')
+  expect(addLimitToQuery('SELECT * FROM t; -- note', 100)).toBe('SELECT * FROM t LIMIT 100')
+  expect(addLimitToQuery('SELECT * FROM t /* a */;', 100)).toBe('SELECT * FROM t LIMIT 100')
+  expect(addLimitToQuery('-- head\nSELECT * FROM t -- LIMIT 5', 100)).toBe(
+    '-- head\nSELECT * FROM t LIMIT 100'
   )
 })
 
-describe('hasLimitClause', () => {
-  it('finds a LIMIT in any case', () => {
-    expect(hasLimitClause('SELECT * FROM users limit 10')).toBe(true)
-  })
-
-  it('ignores columns whose name contains limit', () => {
-    expect(hasLimitClause('SELECT rate_limit FROM users')).toBe(false)
-  })
-})
-
-describe('addLimitToQuery', () => {
-  it('appends a limit and drops the trailing semicolon', () => {
-    expect(addLimitToQuery('SELECT * FROM users; ', 100)).toBe('SELECT * FROM users LIMIT 100')
-  })
-
-  it.each(['SELECT * FROM users LIMIT 5', 'DELETE FROM users'])('leaves %s unchanged', (query) =>
-    expect(addLimitToQuery(query, 100)).toBe(query)
+test('addLimitToQuery keeps semicolons and comment markers inside strings', () => {
+  expect(addLimitToQuery("SELECT * FROM t WHERE a = ';--'", 100)).toBe(
+    "SELECT * FROM t WHERE a = ';--' LIMIT 100"
   )
 })
 
-describe('mightReturnLargeResultSet', () => {
-  it.each([
-    ['SELECT * FROM users', true],
-    ['SELECT id FROM users', true],
-    ['SELECT * FROM users LIMIT 5', false],
-    ['SELECT COUNT(*) FROM users', false],
-    ['UPDATE users SET id = 1', false]
-  ])('%s -> %s', (query, expected) => expect(mightReturnLargeResultSet(query)).toBe(expected))
+test('mightReturnLargeResultSet flags unbounded selects', () => {
+  expect(mightReturnLargeResultSet('SELECT * FROM t')).toBe(true)
+  expect(mightReturnLargeResultSet('SELECT * FROM t LIMIT 5')).toBe(false)
+  expect(mightReturnLargeResultSet('SELECT count(id) FROM t')).toBe(false)
+  expect(mightReturnLargeResultSet('SELECT id FROM t')).toBe(true)
+  expect(mightReturnLargeResultSet("SELECT id FROM t WHERE a = 'max'")).toBe(true)
+  expect(mightReturnLargeResultSet('INSERT INTO t VALUES (1)')).toBe(false)
 })

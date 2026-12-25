@@ -1,14 +1,36 @@
-import { mkdtempSync, readFileSync, rmSync } from 'fs'
+import { createCipheriv, createHash } from 'crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseConnection, SecureStorage } from './secureStorage'
 
 const paths = vi.hoisted(() => ({ userData: '' }))
+const keychain = vi.hoisted(() => ({ available: false }))
 
 vi.mock('electron', () => ({
-  app: { getPath: () => paths.userData, getName: () => 'DataPup', getVersion: () => '1.0.0' }
+  app: { getPath: () => paths.userData, getName: () => 'DataPup' },
+  safeStorage: {
+    isEncryptionAvailable: () => keychain.available,
+    encryptString: (text: string) => Buffer.from(text).reverse(),
+    decryptString: (encrypted: Buffer) => {
+      if (!keychain.available) throw new Error('keychain is locked')
+      return Buffer.from(encrypted).reverse().toString()
+    }
+  }
 }))
+
+// Written by the released app, which built its key from the version 1.0.0.
+function encryptAsReleased(text: string): string {
+  const key = createHash('sha256').update(`${paths.userData}-DataPup-1.0.0`).digest('hex')
+  const iv = Buffer.alloc(16, 7)
+  const cipher = createCipheriv('aes-256-cbc', key.slice(0, 32), iv)
+  return `${iv.toString('hex')}:${cipher.update(text, 'utf8', 'hex')}${cipher.final('hex')}`
+}
+
+const readStored = (file: string) => JSON.parse(readFileSync(join(paths.userData, file), 'utf8'))
+const writeStored = (file: string, data: unknown) =>
+  writeFileSync(join(paths.userData, file), JSON.stringify(data))
 
 const connection: DatabaseConnection = {
   id: 'c1',
@@ -26,6 +48,7 @@ const connection: DatabaseConnection = {
 let storage: SecureStorage
 
 beforeEach(() => {
+  keychain.available = false
   paths.userData = mkdtempSync(join(tmpdir(), 'datapup-'))
   storage = new SecureStorage()
 })
@@ -76,5 +99,43 @@ describe('key-value storage', () => {
 
     storage.delete('ai-api-key-openai')
     expect(storage.get('ai-api-key-openai')).toBeNull()
+  })
+
+  it('keeps other values when one cannot be read', () => {
+    keychain.available = true
+    storage.set('ai-api-key-openai', 'sk-123')
+    keychain.available = false
+    expect(storage.get('ai-api-key-openai')).toBeNull()
+
+    storage.set('ai-api-key-claude', 'sk-456')
+    keychain.available = true
+    expect(storage.get('ai-api-key-openai')).toBe('sk-123')
+    expect(storage.get('ai-api-key-claude')).toBe('sk-456')
+  })
+})
+
+describe('migrateLegacyValues', () => {
+  beforeEach(() => {
+    const { password, ...rest } = connection
+    writeStored('connections.json', [{ ...rest, encryptedPassword: encryptAsReleased(password) }])
+    writeStored('generic-storage.json', { 'ai-api-key-openai': encryptAsReleased('sk-123') })
+  })
+
+  it('moves secrets saved by the released app into the keychain', () => {
+    keychain.available = true
+    storage.migrateLegacyValues()
+
+    expect(readStored('connections.json')[0].encryptedPassword).toMatch(/^safe:/)
+    expect(readStored('generic-storage.json')['ai-api-key-openai']).toMatch(/^safe:/)
+    expect(storage.getConnection('c1')).toEqual(connection)
+    expect(storage.get('ai-api-key-openai')).toBe('sk-123')
+  })
+
+  it('leaves secrets readable when there is no keychain', () => {
+    const before = readStored('connections.json')
+    storage.migrateLegacyValues()
+
+    expect(readStored('connections.json')).toEqual(before)
+    expect(storage.getConnection('c1')).toEqual(connection)
   })
 })
