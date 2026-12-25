@@ -71,6 +71,8 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  secureStorage.migrateLegacyValues()
+
   createWindow()
 
   app.on('activate', function () {

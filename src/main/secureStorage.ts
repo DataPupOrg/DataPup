@@ -1,7 +1,12 @@
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
 import { join } from 'path'
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs'
-import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'crypto'
+import { createHash } from 'crypto'
+import { createPasswordCipher } from './passwordCipher'
+
+// The legacy key used to include the app version. Every release so far reported
+// 1.0.0, so the value is pinned to keep saved secrets readable after an upgrade.
+const LEGACY_KEY_VERSION = '1.0.0'
 
 interface DatabaseConnection {
   id: string
@@ -35,15 +40,13 @@ interface EncryptedConnection {
 
 class SecureStorage {
   private storagePath: string
-  private encryptionKey: string
+  private cipher: ReturnType<typeof createPasswordCipher>
 
   constructor() {
     // Use app-specific user data directory
     this.storagePath = join(app.getPath('userData'), 'connections.json')
 
-    // Generate a machine-specific encryption key
-    // In production, you might want to use the system keychain
-    this.encryptionKey = this.generateEncryptionKey()
+    this.cipher = createPasswordCipher(this.generateEncryptionKey(), safeStorage)
 
     // Ensure the directory exists
     const dir = join(app.getPath('userData'))
@@ -56,31 +59,55 @@ class SecureStorage {
     // Use a combination of machine-specific identifiers
     const machineId = app.getPath('userData')
     const appName = app.getName()
-    const version = app.getVersion()
 
-    // Create a deterministic but unique key for this machine/app combination
-    return createHash('sha256').update(`${machineId}-${appName}-${version}`).digest('hex')
+    return createHash('sha256')
+      .update(`${machineId}-${appName}-${LEGACY_KEY_VERSION}`)
+      .digest('hex')
   }
 
   private encrypt(text: string): string {
-    const iv = randomBytes(16)
-    const cipher = createCipheriv('aes-256-cbc', Buffer.from(this.encryptionKey.slice(0, 32)), iv)
-    let encrypted = cipher.update(text, 'utf8', 'hex')
-    encrypted += cipher.final('hex')
-    return iv.toString('hex') + ':' + encrypted
+    return this.cipher.encrypt(text)
   }
 
   private decrypt(encryptedText: string): string {
-    const [ivHex, encrypted] = encryptedText.split(':')
-    const iv = Buffer.from(ivHex, 'hex')
-    const decipher = createDecipheriv(
-      'aes-256-cbc',
-      Buffer.from(this.encryptionKey.slice(0, 32)),
-      iv
-    )
-    let decrypted = decipher.update(encrypted, 'hex', 'utf8')
-    decrypted += decipher.final('utf8')
-    return decrypted
+    return this.cipher.decrypt(encryptedText)
+  }
+
+  /**
+   * Re-encrypt values still in the legacy format with the OS keychain.
+   * Must run after the app is ready. Values that cannot be decrypted are
+   * left untouched.
+   */
+  migrateLegacyValues(): void {
+    if (!safeStorage.isEncryptionAvailable()) return
+
+    const reencrypt = (value: string): string => {
+      if (!this.cipher.isLegacy(value)) return value
+      try {
+        return this.cipher.encrypt(this.cipher.decrypt(value))
+      } catch {
+        return value
+      }
+    }
+
+    try {
+      const connections = this.loadConnections()
+      const migrated = connections.map((conn) => ({
+        ...conn,
+        encryptedPassword: reencrypt(conn.encryptedPassword)
+      }))
+      if (migrated.some((conn, i) => conn.encryptedPassword !== connections[i].encryptedPassword)) {
+        this.saveConnections(migrated)
+      }
+
+      const stored = this.loadGenericStorage()
+      const entries = Object.entries(stored).map(([key, value]) => [key, reencrypt(value)])
+      if (entries.some(([key, value]) => value !== stored[key])) {
+        this.saveGenericStorage(Object.fromEntries(entries))
+      }
+    } catch (error) {
+      console.error('Error migrating stored secrets:', error)
+    }
   }
 
   private loadConnections(): EncryptedConnection[] {
@@ -221,34 +248,16 @@ class SecureStorage {
   private loadGenericStorage(): Record<string, string> {
     try {
       const path = this.getGenericStoragePath()
-      if (!existsSync(path)) {
-        return {}
-      }
-      const data = readFileSync(path, 'utf8')
-      const encryptedData = JSON.parse(data)
-      const decryptedData: Record<string, string> = {}
-
-      for (const [key, encryptedValue] of Object.entries(encryptedData)) {
-        decryptedData[key] = this.decrypt(encryptedValue as string)
-      }
-
-      return decryptedData
+      return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
     } catch (error) {
       console.error('Error loading generic storage:', error)
       return {}
     }
   }
 
-  private saveGenericStorage(data: Record<string, string>): void {
+  private saveGenericStorage(encryptedData: Record<string, string>): void {
     try {
-      const path = this.getGenericStoragePath()
-      const encryptedData: Record<string, string> = {}
-
-      for (const [key, value] of Object.entries(data)) {
-        encryptedData[key] = this.encrypt(value)
-      }
-
-      writeFileSync(path, JSON.stringify(encryptedData, null, 2), 'utf8')
+      writeFileSync(this.getGenericStoragePath(), JSON.stringify(encryptedData, null, 2), 'utf8')
     } catch (error) {
       console.error('Error saving generic storage:', error)
       throw error
@@ -256,14 +265,18 @@ class SecureStorage {
   }
 
   get(key: string): string | null {
-    const storage = this.loadGenericStorage()
-    return storage[key] || null
+    const value = this.loadGenericStorage()[key]
+    if (!value) return null
+    try {
+      return this.decrypt(value) || null
+    } catch (error) {
+      console.error(`Error decrypting ${key}:`, error)
+      return null
+    }
   }
 
   set(key: string, value: string): void {
-    const storage = this.loadGenericStorage()
-    storage[key] = value
-    this.saveGenericStorage(storage)
+    this.saveGenericStorage({ ...this.loadGenericStorage(), [key]: this.encrypt(value) })
   }
 
   delete(key: string): void {
