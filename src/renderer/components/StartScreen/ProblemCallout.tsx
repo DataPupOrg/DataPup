@@ -10,7 +10,10 @@ interface ProblemCalloutProps {
 export function ProblemCallout({ problem, children }: ProblemCalloutProps) {
   const ref = useRef<HTMLDivElement>(null)
 
-  useEffect(() => ref.current?.scrollIntoView({ block: 'nearest' }), [problem])
+  // scrollIntoView returns a promise in newer Chromium, which React would take for a cleanup
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [problem])
 
   return (
     <Callout.Root ref={ref} color="red" size="1" role="alert" className="connection-problem">
