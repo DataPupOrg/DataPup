@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Button, Card, Flex, Text, Badge, Dialog } from '@radix-ui/themes'
+import { getDatabaseType } from '../../lib/databaseTypes'
 import './ConnectionList.css'
 
 interface Connection {
@@ -130,21 +131,6 @@ export function ConnectionList({ onConnectionSelect, onConnectionDelete }: Conne
     return date.toLocaleDateString() + ' ' + date.toLocaleTimeString()
   }
 
-  const getTypeColor = (type: string) => {
-    switch (type.toLowerCase()) {
-      case 'clickhouse':
-        return 'blue'
-      case 'postgresql':
-        return 'green'
-      case 'mysql':
-        return 'orange'
-      case 'sqlite':
-        return 'purple'
-      default:
-        return 'gray'
-    }
-  }
-
   if (loading) {
     return (
       <div className="connection-list">
@@ -179,11 +165,13 @@ export function ConnectionList({ onConnectionSelect, onConnectionDelete }: Conne
                 <Text size="2" weight="bold" truncate>
                   {connection.name}
                 </Text>
-                <Badge color={getTypeColor(connection.type)}>{connection.type}</Badge>
+                <Badge color={getDatabaseType(connection.type).color}>{connection.type}</Badge>
               </Flex>
 
               <Text size="1" color="gray">
-                {connection.host}:{connection.port} / {connection.database}
+                {getDatabaseType(connection.type).fileExtensions
+                  ? connection.database
+                  : `${connection.host}:${connection.port} / ${connection.database}`}
               </Text>
 
               <Text size="1" color="gray">

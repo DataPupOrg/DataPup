@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Button, Input, Label, Dialog, Flex, Select, Text, Card } from '../ui'
 import { TextField, Checkbox } from '@radix-ui/themes'
+import { getDatabaseType } from '../../lib/databaseTypes'
+import { ConnectionFields } from './ConnectionFields'
 import './DatabaseConnection.css'
 
 interface DatabaseConnectionProps {
@@ -25,10 +27,7 @@ export function DatabaseConnection({
   const [supportedTypes, setSupportedTypes] = useState<string[]>(['clickhouse'])
   const [connectionData, setConnectionData] = useState({
     label: '',
-    host: 'localhost',
-    port: '8123',
-    database: 'default',
-    username: 'default',
+    ...getDatabaseType('clickhouse').defaults,
     password: '',
     secure: false,
     readonly: false
@@ -42,10 +41,10 @@ export function DatabaseConnection({
       setDbType(editingConnection.type || 'clickhouse')
       setConnectionData({
         label: editingConnection.name || '',
-        host: editingConnection.host || 'localhost',
-        port: editingConnection.port?.toString() || '8123',
-        database: editingConnection.database || (editingConnection.type === 'mysql' ? '' : 'default'),
-        username: editingConnection.username || 'default',
+        host: editingConnection.host || '',
+        port: editingConnection.port ? String(editingConnection.port) : '',
+        database: editingConnection.database || '',
+        username: editingConnection.username || '',
         password: '', // Don't populate password for security
         secure: editingConnection.secure || false,
         readonly: editingConnection.readonly || false
@@ -53,26 +52,6 @@ export function DatabaseConnection({
       setSaveConnection(true)
     }
   }, [editingConnection])
-
-  // Update port when secure connection is toggled or database type changes
-  useEffect(() => {
-    if (dbType === 'clickhouse') {
-      setConnectionData((prev) => ({
-        ...prev,
-        port: prev.secure ? '8443' : '8123'
-      }))
-    } else if (dbType === 'postgresql') {
-      setConnectionData((prev) => ({
-        ...prev,
-        port: '5432'
-      }))
-    } else if (dbType === 'mysql') {
-      setConnectionData((prev) => ({
-        ...prev,
-        port: '3306'
-      }))
-    }
-  }, [connectionData.secure, dbType])
 
   // Load supported database types on component mount
   useEffect(() => {
@@ -97,7 +76,7 @@ export function DatabaseConnection({
       let testConfig = {
         type: dbType,
         ...connectionData,
-        port: parseInt(connectionData.port)
+        port: parseInt(connectionData.port) || 0
       }
 
       // If editing and password is empty, get the original password from storage
@@ -135,7 +114,7 @@ export function DatabaseConnection({
           name: connectionData.label,
           type: dbType,
           host: connectionData.host,
-          port: parseInt(connectionData.port),
+          port: parseInt(connectionData.port) || 0,
           database: connectionData.database,
           username: connectionData.username,
           password: connectionData.password || undefined, // Only update if password is provided
@@ -153,7 +132,7 @@ export function DatabaseConnection({
               name: connectionData.label,
               type: dbType,
               host: connectionData.host,
-              port: parseInt(connectionData.port),
+              port: parseInt(connectionData.port) || 0,
               database: connectionData.database,
               username: connectionData.username,
               secure: connectionData.secure,
@@ -167,10 +146,15 @@ export function DatabaseConnection({
         }
       } else {
         // Handle new connection
+        const address = getDatabaseType(dbType).fileExtensions
+          ? connectionData.database.split(/[\\/]/).pop()
+          : `${connectionData.host}:${connectionData.port}`
+        const connectionName = connectionData.label || `${dbType} - ${address}`
         const result = await window.api.database.connect({
           type: dbType,
           ...connectionData,
-          port: parseInt(connectionData.port),
+          label: connectionName,
+          port: parseInt(connectionData.port) || 0,
           saveConnection
         })
 
@@ -182,11 +166,10 @@ export function DatabaseConnection({
             // Create a connection object for the parent component
             const connection = {
               id: result.connectionId,
-              name:
-                connectionData.label || `${dbType} - ${connectionData.host}:${connectionData.port}`,
+              name: connectionName,
               type: dbType,
               host: connectionData.host,
-              port: parseInt(connectionData.port),
+              port: parseInt(connectionData.port) || 0,
               database: connectionData.database,
               username: connectionData.username,
               secure: connectionData.secure,
@@ -219,7 +202,7 @@ export function DatabaseConnection({
       const testResult = await window.api.database.testConnection({
         type: dbType,
         ...connectionData,
-        port: parseInt(connectionData.port)
+        port: parseInt(connectionData.port) || 0
       })
 
       if (testResult.success) {
@@ -227,7 +210,7 @@ export function DatabaseConnection({
         const result = await window.api.database.connect({
           type: dbType,
           ...connectionData,
-          port: parseInt(connectionData.port),
+          port: parseInt(connectionData.port) || 0,
           saveConnection: false
         })
 
@@ -247,36 +230,16 @@ export function DatabaseConnection({
     }
   }
 
-  const getDefaultPort = (type: string) => {
-    switch (type) {
-      case 'clickhouse':
-        return '8123'
-      case 'postgresql':
-        return '5432'
-      case 'mysql':
-        return '3306'
-      case 'sqlite':
-        return ''
-      default:
-        return '5432'
-    }
-  }
-
   const handleDbTypeChange = (type: string) => {
     setDbType(type)
-    setConnectionData((prev) => ({
-      ...prev,
-      port: getDefaultPort(type)
-    }))
+    setTestResult(null)
+    setConnectionData((prev) => ({ ...prev, ...getDatabaseType(type).defaults, secure: false }))
   }
 
   const resetForm = () => {
     setConnectionData({
       label: '',
-      host: 'localhost',
-      port: '8123',
-      database: 'default',
-      username: 'default',
+      ...getDatabaseType('clickhouse').defaults,
       password: '',
       secure: false,
       readonly: false
@@ -321,83 +284,26 @@ export function DatabaseConnection({
 
             <Flex direction="column" gap="1">
               <Label htmlFor="db-type">Database Type</Label>
-              <Select.Root value={dbType} onValueChange={setDbType}>
+              <Select.Root value={dbType} onValueChange={handleDbTypeChange}>
                 <Select.Trigger id="db-type" className="full-width" />
                 <Select.Content>
                   {supportedTypes.map((type) => (
                     <Select.Item key={type} value={type}>
-                      {type.charAt(0).toUpperCase() + type.slice(1)}
+                      {getDatabaseType(type).label}
                     </Select.Item>
                   ))}
                 </Select.Content>
               </Select.Root>
             </Flex>
 
-            <Flex direction="column" gap="1">
-              <Label htmlFor="host">Host</Label>
-              <TextField.Root
-                id="host"
-                value={connectionData.host}
-                onChange={(e) => setConnectionData({ ...connectionData, host: e.target.value })}
-                placeholder="localhost"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="port">Port</Label>
-              <TextField.Root
-                id="port"
-                value={connectionData.port}
-                onChange={(e) => setConnectionData({ ...connectionData, port: e.target.value })}
-                placeholder="5432"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="database">Database</Label>
-              <TextField.Root
-                id="database"
-                value={connectionData.database}
-                onChange={(e) => setConnectionData({ ...connectionData, database: e.target.value })}
-                placeholder="my_database"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="username">Username</Label>
-              <TextField.Root
-                id="username"
-                value={connectionData.username}
-                onChange={(e) => setConnectionData({ ...connectionData, username: e.target.value })}
-                placeholder="username"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="password">Password</Label>
-              <TextField.Root
-                id="password"
-                type="password"
-                value={connectionData.password}
-                onChange={(e) => setConnectionData({ ...connectionData, password: e.target.value })}
-                placeholder={
-                  editingConnection ? 'Leave blank to keep the current password' : 'password'
-                }
-              />
-            </Flex>
-
-            <Flex align="center" gap="2">
-              <Checkbox
-                id="secure-connection"
-                checked={connectionData.secure}
-                onCheckedChange={(checked) =>
-                  setConnectionData({ ...connectionData, secure: checked as boolean })
-                }
-              />
-              <Label htmlFor="secure-connection" size="2">
-                Use secure connection ({dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
-              </Label>
-            </Flex>
+            <ConnectionFields
+              dbType={dbType}
+              values={connectionData}
+              onChange={(changes) => setConnectionData((prev) => ({ ...prev, ...changes }))}
+              passwordPlaceholder={
+                editingConnection ? 'Leave blank to keep the current password' : 'password'
+              }
+            />
           </Flex>
 
           <Flex direction="column" gap="3">
@@ -496,83 +402,26 @@ export function DatabaseConnection({
 
             <Flex direction="column" gap="1">
               <Label htmlFor="db-type">Database Type</Label>
-              <Select.Root value={dbType} onValueChange={setDbType}>
+              <Select.Root value={dbType} onValueChange={handleDbTypeChange}>
                 <Select.Trigger id="db-type" className="full-width" />
                 <Select.Content>
                   {supportedTypes.map((type) => (
                     <Select.Item key={type} value={type}>
-                      {type.charAt(0).toUpperCase() + type.slice(1)}
+                      {getDatabaseType(type).label}
                     </Select.Item>
                   ))}
                 </Select.Content>
               </Select.Root>
             </Flex>
 
-            <Flex direction="column" gap="1">
-              <Label htmlFor="host">Host</Label>
-              <TextField.Root
-                id="host"
-                value={connectionData.host}
-                onChange={(e) => setConnectionData({ ...connectionData, host: e.target.value })}
-                placeholder="localhost"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="port">Port</Label>
-              <TextField.Root
-                id="port"
-                value={connectionData.port}
-                onChange={(e) => setConnectionData({ ...connectionData, port: e.target.value })}
-                placeholder="5432"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="database">Database</Label>
-              <TextField.Root
-                id="database"
-                value={connectionData.database}
-                onChange={(e) => setConnectionData({ ...connectionData, database: e.target.value })}
-                placeholder="my_database"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="username">Username</Label>
-              <TextField.Root
-                id="username"
-                value={connectionData.username}
-                onChange={(e) => setConnectionData({ ...connectionData, username: e.target.value })}
-                placeholder="username"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="password">Password</Label>
-              <TextField.Root
-                id="password"
-                type="password"
-                value={connectionData.password}
-                onChange={(e) => setConnectionData({ ...connectionData, password: e.target.value })}
-                placeholder={
-                  editingConnection ? 'Leave blank to keep the current password' : 'password'
-                }
-              />
-            </Flex>
-
-            <Flex align="center" gap="2">
-              <Checkbox
-                id="secure-connection-dialog"
-                checked={connectionData.secure}
-                onCheckedChange={(checked) =>
-                  setConnectionData({ ...connectionData, secure: checked as boolean })
-                }
-              />
-              <Label htmlFor="secure-connection-dialog" size="2">
-                Use secure connection ({dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
-              </Label>
-            </Flex>
+            <ConnectionFields
+              dbType={dbType}
+              values={connectionData}
+              onChange={(changes) => setConnectionData((prev) => ({ ...prev, ...changes }))}
+              passwordPlaceholder={
+                editingConnection ? 'Leave blank to keep the current password' : 'password'
+              }
+            />
           </Flex>
 
           <Flex direction="column" gap="3" mt="4">
