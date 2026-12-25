@@ -23,6 +23,7 @@ import {
 import { Skeleton, Pagination } from '../ui'
 import { TableFilter, QueryExecutionResult } from '../../types/tabs'
 import { exportToCSV, exportToJSON } from '../../utils/exportData'
+import { shiftCellKeys, shiftRowKeys, shiftRowSet } from '../../utils/rowIndexes'
 import './TableView.css'
 import { v4 as uuidv4 } from 'uuid'
 import Editor from '@monaco-editor/react'
@@ -37,6 +38,7 @@ interface TableViewProps {
 interface Column {
   name: string
   type: string
+  isPrimaryKey: boolean
 }
 
 const OPERATORS = [
@@ -181,7 +183,8 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       if (schemaResult.success && schemaResult.schema) {
         const cols: Column[] = schemaResult.schema.map((col: any) => ({
           name: col.name,
-          type: col.type
+          type: col.type,
+          isPrimaryKey: Boolean(col.isPrimaryKey)
         }))
         setColumns(cols)
       }
@@ -311,6 +314,12 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
 
     const originalRow = result.data[index]
     const clonedRow = { ...originalRow }
+
+    // A copied key always clashes with the original row
+    const primaryKeys = columns.filter((col) => col.isPrimaryKey)
+    if (primaryKeys.length === 1) {
+      clonedRow[primaryKeys[0].name] = ''
+    }
 
     // Add the cloned row to the clonedRows map with a new index
     const newIndex = result.data.length + clonedRows.size
@@ -467,8 +476,9 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
           console.info('Note:', bulkResult.warning)
         }
       } else {
-        const failedOps = bulkResult.results.filter((r) => !r.success).length
-        alert(`Failed to apply ${failedOps} operation(s): ${bulkResult.error || 'Unknown error'}`)
+        const failures = bulkResult.results.filter((r) => !r.success)
+        const reason = failures[0]?.error || failures[0]?.message || bulkResult.error
+        alert(`Failed to apply ${failures.length} operation(s): ${reason || 'Unknown error'}`)
       }
     } catch (error) {
       console.error('Error applying changes:', error)
@@ -495,6 +505,12 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       ...result,
       data: newData
     })
+
+    // The new row pushes the others down, so pending changes have to follow them
+    setEditedCells(shiftCellKeys)
+    setDeletedRows(shiftRowSet)
+    setClonedRows(shiftRowKeys)
+    setSelectedRows(shiftRowSet)
 
     // Mark all cells in the new row as edited
     columns.forEach((col) => {

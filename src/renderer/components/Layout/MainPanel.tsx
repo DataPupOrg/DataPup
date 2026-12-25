@@ -12,7 +12,7 @@ interface MainPanelProps {
     id: string
     name: string
   }
-  onConnectionSuccess?: (connection: any) => void
+  onConnectionSuccess?: (connection: any, saved?: boolean) => void
   connectionLoading?: boolean
   loadingConnectionId?: string | null
   savedConnections?: any[]
@@ -73,11 +73,11 @@ export function MainPanel({
     setShowConnectionForm(true)
   }
 
-  const handleConnectionSuccess = (connection: any) => {
+  const handleConnectionSuccess = (connection: any, saved?: boolean) => {
     setShowConnectionForm(false)
     setEditingConnection(null)
     if (onConnectionSuccess) {
-      onConnectionSuccess(connection)
+      onConnectionSuccess(connection, saved)
     }
   }
 
