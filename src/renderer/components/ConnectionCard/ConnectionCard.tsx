@@ -3,6 +3,7 @@ import { DropdownMenu, ContextMenu, Badge, Spinner } from '@radix-ui/themes'
 import { DotsVerticalIcon } from '@radix-ui/react-icons'
 import { useState } from 'react'
 import { LockKeyhole } from 'lucide-react'
+import { getDatabaseType } from '../../lib/databaseTypes'
 import './ConnectionCard.css'
 
 interface ConnectionCardProps {
@@ -56,21 +57,6 @@ export function ConnectionCard({
     return `${diffInDays}d ago`
   }
 
-  const getDatabaseIcon = (type: string) => {
-    switch (type.toLowerCase()) {
-      case 'clickhouse':
-        return '🔍'
-      case 'postgresql':
-        return '🐘'
-      case 'mysql':
-        return '🐬'
-      case 'sqlite':
-        return '💾'
-      default:
-        return '🗄️'
-    }
-  }
-
   const handleDelete = async (e: React.MouseEvent) => {
     e.stopPropagation()
     setIsDeleting(true)
@@ -110,7 +96,7 @@ export function ConnectionCard({
                 <Flex justify="between" align="center" gap="2">
                   <Flex align="center" gap="2" style={{ flex: 1, minWidth: 0 }}>
                     <Text size="3" className="database-icon">
-                      {getDatabaseIcon(connection.type)}
+                      {getDatabaseType(connection.type).icon}
                     </Text>
                     <Box style={{ flex: 1, minWidth: 0 }}>
                       <Text
@@ -170,24 +156,33 @@ export function ConnectionCard({
                 <Box className="connection-details">
                   <Flex align="center" gap="2">
                     <Flex direction="column" gap="1">
-                      <Text size="1" color="gray">
-                        <strong>host: </strong> {connection.host}
-                      </Text>
-                      <Text size="1" color="gray">
-                        <strong>port: </strong>
-                        {connection.port}
-                      </Text>
-                      <Text size="1" color="gray">
-                        <strong>db: </strong>
-                        {connection.database}
-                      </Text>
+                      {getDatabaseType(connection.type).fileExtensions ? (
+                        <Text size="1" color="gray" truncate title={connection.database}>
+                          <strong>file: </strong>
+                          {connection.database}
+                        </Text>
+                      ) : (
+                        <>
+                          <Text size="1" color="gray">
+                            <strong>host: </strong> {connection.host}
+                          </Text>
+                          <Text size="1" color="gray">
+                            <strong>port: </strong>
+                            {connection.port}
+                          </Text>
+                          <Text size="1" color="gray">
+                            <strong>db: </strong>
+                            {connection.database}
+                          </Text>
+                        </>
+                      )}
                     </Flex>
                   </Flex>
                 </Box>
 
                 <Flex justify="between" align="center" className="card-footer">
                   <Text size="1" color="gray">
-                    @{connection.username}
+                    {connection.username && `@${connection.username}`}
                   </Text>
                   {connection.readonly && (
                     <Badge size="1" color="amber" variant="soft">

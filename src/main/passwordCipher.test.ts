@@ -1,7 +1,6 @@
-import { test } from 'node:test'
-import assert from 'node:assert/strict'
-import { createPasswordCipher } from './passwordCipher.ts'
-import type { OsCipher } from './passwordCipher.ts'
+import { expect, test } from 'vitest'
+import { createPasswordCipher } from './passwordCipher'
+import type { OsCipher } from './passwordCipher'
 
 const KEY_A = 'a'.repeat(64)
 const KEY_B = 'b'.repeat(64)
@@ -15,27 +14,27 @@ const fakeKeychain = (available: boolean): OsCipher => ({
 test('uses the keychain when it is available', () => {
   const cipher = createPasswordCipher(KEY_A, fakeKeychain(true))
   const stored = cipher.encrypt('p@ss:word')
-  assert.ok(stored.startsWith('safe:'))
-  assert.equal(cipher.isLegacy(stored), false)
-  assert.equal(cipher.decrypt(stored), 'p@ss:word')
+  expect(stored).toMatch(/^safe:/)
+  expect(cipher.isLegacy(stored)).toBe(false)
+  expect(cipher.decrypt(stored)).toBe('p@ss:word')
 })
 
 test('keychain values do not depend on the legacy key', () => {
   const stored = createPasswordCipher(KEY_A, fakeKeychain(true)).encrypt('secret')
-  assert.equal(createPasswordCipher(KEY_B, fakeKeychain(true)).decrypt(stored), 'secret')
+  expect(createPasswordCipher(KEY_B, fakeKeychain(true)).decrypt(stored)).toBe('secret')
 })
 
 test('falls back to the legacy format without a keychain', () => {
   const cipher = createPasswordCipher(KEY_A, fakeKeychain(false))
   const stored = cipher.encrypt('secret')
-  assert.match(stored, /^[0-9a-f]{32}:[0-9a-f]+$/)
-  assert.equal(cipher.isLegacy(stored), true)
-  assert.equal(cipher.decrypt(stored), 'secret')
+  expect(stored).toMatch(/^[0-9a-f]{32}:[0-9a-f]+$/)
+  expect(cipher.isLegacy(stored)).toBe(true)
+  expect(cipher.decrypt(stored)).toBe('secret')
 })
 
 test('reads legacy values after the keychain becomes available', () => {
   const stored = createPasswordCipher(KEY_A, fakeKeychain(false)).encrypt('secret')
-  assert.equal(createPasswordCipher(KEY_A, fakeKeychain(true)).decrypt(stored), 'secret')
+  expect(createPasswordCipher(KEY_A, fakeKeychain(true)).decrypt(stored)).toBe('secret')
 })
 
 test('legacy values written with another key are rejected or unreadable', () => {
@@ -47,14 +46,14 @@ test('legacy values written with another key are rejected or unreadable', () => 
   } catch {
     decrypted = undefined
   }
-  assert.notEqual(decrypted, 'secret')
+  expect(decrypted).not.toBe('secret')
 })
 
 test('round-trips empty and unicode values in both formats', () => {
   for (const available of [true, false]) {
     const cipher = createPasswordCipher(KEY_A, fakeKeychain(available))
     for (const value of ['', 'pässwörd 🔑']) {
-      assert.equal(cipher.decrypt(cipher.encrypt(value)), value)
+      expect(cipher.decrypt(cipher.encrypt(value))).toBe(value)
     }
   }
 })

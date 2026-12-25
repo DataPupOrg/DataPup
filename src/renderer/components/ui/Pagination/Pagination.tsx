@@ -62,7 +62,7 @@ export function Pagination({
           onValueChange={(value) => onPageSizeChange(Number(value))}
           disabled={isLoading}
         >
-          <Select.Trigger size="1" />
+          <Select.Trigger />
           <Select.Content>
             {pageSizeOptions.map((size) => (
               <Select.Item key={size} value={size.toString()}>
