@@ -227,6 +227,10 @@ describe('packaged app', () => {
         return Promise.all([Promise.race([saving, wait(0)]), Promise.race([listing, wait(5000)])])
       })
 
+      // The app cannot quit by itself until someone answers the prompt.
+      app!.process().kill('SIGKILL')
+      app = undefined
+
       expect(outcome).toEqual(['waiting', 'listed'])
     }
   )
