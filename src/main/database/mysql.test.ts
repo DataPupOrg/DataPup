@@ -31,7 +31,7 @@ beforeEach(async () => {
   client.execute.mockClear()
 })
 
-const lastSql = () => client.execute.mock.lastCall?.[0]
+const executedSql = () => client.execute.mock.calls.map(([sql]) => sql)
 
 describe('read-only connections', () => {
   beforeEach(async () => {
@@ -68,7 +68,9 @@ describe('queryTable', () => {
       filters: [{ column: 'path', operator: '=', value: "C:\\it's" }],
       limit: 5
     })
-    expect(lastSql()).toBe("SELECT * FROM `shop`.`odd``name` WHERE `path` = 'C:\\\\it''s' LIMIT 5")
+    expect(executedSql()[0]).toBe(
+      "SELECT * FROM `shop`.`odd``name` WHERE `path` = 'C:\\\\it''s' LIMIT 5"
+    )
   })
 
   it('omits WHERE when no filter is complete', async () => {
@@ -77,7 +79,32 @@ describe('queryTable', () => {
       table: 'users',
       filters: [{ column: 'id', operator: 'BETWEEN', value: ['1'] }]
     })
-    expect(lastSql()).toBe('SELECT * FROM `shop`.`users`')
+    expect(executedSql()).toEqual(['SELECT * FROM `shop`.`users`'])
+  })
+
+  it('counts all matching rows when a page is requested', async () => {
+    client.execute
+      .mockResolvedValueOnce([[{ id: 3 }, { id: 4 }], []])
+      .mockResolvedValueOnce([[{ total: 5 }], []])
+    const result = await manager.queryTable('c1', {
+      database: 'shop',
+      table: 'users',
+      filters: [{ column: 'id', operator: '>', value: 0 }],
+      orderBy: [{ column: 'id', direction: 'asc' }],
+      limit: 2,
+      offset: 2
+    })
+
+    expect(executedSql()).toEqual([
+      'SELECT * FROM `shop`.`users` WHERE `id` > 0 ORDER BY `id` ASC LIMIT 2 OFFSET 2',
+      'SELECT COUNT(*) AS total FROM `shop`.`users` WHERE `id` > 0'
+    ])
+    expect(result).toMatchObject({ data: [{ id: 3 }, { id: 4 }], totalRows: 5, hasMore: true })
+  })
+
+  it('skips the count when the total is not needed', async () => {
+    await manager.queryTable('c1', { table: 'users', limit: 5, skipTotal: true })
+    expect(executedSql()).toEqual(['SELECT * FROM `users` LIMIT 5'])
   })
 })
 

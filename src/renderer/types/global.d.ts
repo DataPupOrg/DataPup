@@ -1,4 +1,4 @@
-import type { AIProvider } from '../contexts/ChatContext'
+import type { AIProvider } from '../lib/chat/models'
 import type { QueryExecutionResult, TableFilter } from './tabs'
 
 declare global {
@@ -133,6 +133,7 @@ declare global {
       }
       ai: {
         process: (request: {
+          requestId: string
           query: string
           connectionId: string
           database?: string
@@ -142,10 +143,10 @@ declare global {
         }) => Promise<{
           success: boolean
           message?: string
-          sqlQuery?: string
-          explanation?: string
           error?: string
+          cancelled?: boolean
         }>
+        cancel: (requestId: string) => Promise<boolean>
       }
       on: (channel: string, callback: (event: any, ...args: any[]) => void) => () => void
       secureStorage: {
