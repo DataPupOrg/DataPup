@@ -34,6 +34,7 @@ interface PostgreSQLConnection {
   client: any // pg.Client instance
   isConnected: boolean
   lastUsed: Date
+  queue: Promise<unknown>
 }
 
 class PostgreSQLManager extends BaseDatabaseManager {
@@ -91,7 +92,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
         },
         client,
         isConnected: true,
-        lastUsed: new Date()
+        lastUsed: new Date(),
+        queue: Promise.resolve()
       }
 
       this.connections.set(connectionId, connection)
@@ -179,6 +181,18 @@ class PostgreSQLManager extends BaseDatabaseManager {
   }
 
   async query(connectionId: string, sql: string, _queryId?: string): Promise<QueryResult> {
+    return this.execute(connectionId, sql, this.isReadOnly(connectionId))
+  }
+
+  async queryReadOnly(connectionId: string, sql: string): Promise<QueryResult> {
+    return this.execute(connectionId, sql, true)
+  }
+
+  private async execute(
+    connectionId: string,
+    sql: string,
+    readOnly: boolean
+  ): Promise<QueryResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
       throw new Error('No active PostgreSQL connection')
@@ -198,7 +212,11 @@ class PostgreSQLManager extends BaseDatabaseManager {
     connection.lastUsed = new Date()
 
     try {
-      const result = await connection.client.query(sql)
+      const result = await this.enqueue<any>(connection, () =>
+        readOnly
+          ? this.runInReadOnlyTransaction(connection.client, sql)
+          : connection.client.query(sql)
+      )
 
       return {
         success: true,
@@ -215,6 +233,29 @@ class PostgreSQLManager extends BaseDatabaseManager {
         data: []
       }
     }
+  }
+
+  // The session default alone is not enough, because a SELECT can turn it off with set_config().
+  // The extended protocol rejects multiple statements, so the query cannot end the transaction.
+  private async runInReadOnlyTransaction(client: any, sql: string): Promise<any> {
+    // The rollback below would discard changes the user has not committed yet
+    if (client.getTransactionStatus() !== 'I') {
+      throw new Error('Finish the open transaction first')
+    }
+
+    await client.query('BEGIN TRANSACTION READ ONLY')
+    try {
+      return await client.query({ text: sql, queryMode: 'extended' })
+    } finally {
+      await client.query('ROLLBACK')
+    }
+  }
+
+  // Queries run one at a time so that none slips into another query's transaction
+  private enqueue<T>(connection: PostgreSQLConnection, task: () => Promise<T>): Promise<T> {
+    const result = connection.queue.then(task)
+    connection.queue = result.catch(() => {})
+    return result
   }
 
   async getDatabases(connectionId: string): Promise<DatabasesResult> {
@@ -276,8 +317,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
          is_nullable,
          column_default
        FROM information_schema.columns
-       WHERE table_name = '${actualTableName}'
-       AND table_schema = '${schemaName}'
+       WHERE table_name = ${this.quoteString(actualTableName)}
+       AND table_schema = ${this.quoteString(schemaName)}
        ORDER BY ordinal_position`
     )
 
@@ -319,8 +360,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
            is_nullable,
            column_default
          FROM information_schema.columns
-         WHERE table_name = '${actualTableName}'
-         AND table_schema = '${schemaName}'
+         WHERE table_name = ${this.quoteString(actualTableName)}
+         AND table_schema = ${this.quoteString(schemaName)}
          ORDER BY ordinal_position`
       )
 
@@ -339,13 +380,13 @@ class PostgreSQLManager extends BaseDatabaseManager {
       }))
 
       // Get primary key information
-      const qualifiedTableName = `${schemaName}.${actualTableName}`
+      const qualifiedTableName = this.quoteString(this.qualifyTable(tableName))
       const pkResult = await this.query(
         connectionId,
         `SELECT a.attname
          FROM pg_index i
          JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
-         WHERE i.indrelid = '${qualifiedTableName}'::regclass AND i.indisprimary`
+         WHERE i.indrelid = ${qualifiedTableName}::regclass AND i.indisprimary`
       )
 
       const primaryKeys: string[] =
@@ -375,7 +416,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     options: TableQueryOptions,
     sessionId?: string
   ): Promise<QueryResult> {
-    const { table, filters, orderBy, limit, offset } = options
+    const { table, filters, orderBy, limit, offset, skipTotal } = options
 
     const qualifiedTable = this.qualifyTable(table)
 
@@ -409,7 +450,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     const result = await this.query(connectionId, sql, sessionId)
 
     // If successful and we have pagination, get the total count
-    if (result.success && (limit || offset)) {
+    if (result.success && !skipTotal && (limit || offset)) {
       try {
         const countResult = await this.query(connectionId, `SELECT COUNT(*) as total ${fromClause}`)
 

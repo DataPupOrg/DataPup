@@ -188,7 +188,9 @@ class ClickHouseManager extends BaseDatabaseManager {
         const result = await connection.client.query({
           query: sql,
           query_id: sessionId || undefined,
-          abort_signal: abortController.signal
+          abort_signal: abortController.signal,
+          // Level 2 blocks writes on the server but still lets the client send settings
+          clickhouse_settings: this.isReadOnly(connectionId) ? { readonly: '2' } : undefined
         })
 
         // Convert result to plain JavaScript object for IPC serialization
@@ -261,7 +263,7 @@ class ClickHouseManager extends BaseDatabaseManager {
       if (connection && connection.isConnected) {
         try {
           await connection.client.command({
-            query: `KILL QUERY WHERE query_id = '${queryId}'`
+            query: `KILL QUERY WHERE query_id = ${this.quoteString(queryId)}`
           })
         } catch {
           // Ignore errors from KILL QUERY as the query might have already finished
@@ -287,10 +289,9 @@ class ClickHouseManager extends BaseDatabaseManager {
     sessionId?: string
   ): Promise<QueryResult> {
     // ClickHouse-specific implementation
-    const { database, table, filters, orderBy, limit, offset } = options
+    const { database, table, filters, orderBy, limit, offset, skipTotal } = options
 
-    // ClickHouse uses backticks for identifiers
-    const qualifiedTable = database ? `\`${database}\`.\`${table}\`` : `\`${table}\``
+    const qualifiedTable = this.qualifyTable(table, database)
 
     let baseQuery = `FROM ${qualifiedTable}`
 
@@ -309,7 +310,9 @@ class ClickHouseManager extends BaseDatabaseManager {
 
     // Add ORDER BY clause
     if (orderBy && orderBy.length > 0) {
-      const orderClauses = orderBy.map((o) => `\`${o.column}\` ${o.direction.toUpperCase()}`)
+      const orderClauses = orderBy.map(
+        (o) => `${this.escapeIdentifier(o.column)} ${o.direction.toUpperCase()}`
+      )
       sql += ` ORDER BY ${orderClauses.join(', ')}`
     }
 
@@ -325,7 +328,7 @@ class ClickHouseManager extends BaseDatabaseManager {
     const result = await this.query(connectionId, sql, sessionId)
 
     // If successful and we have pagination, get the total count
-    if (result.success && (limit || offset)) {
+    if (result.success && !skipTotal && (limit || offset)) {
       try {
         const countSql = `SELECT count() as total ${baseQuery}`
         const countResult = await this.query(connectionId, countSql)
@@ -344,35 +347,36 @@ class ClickHouseManager extends BaseDatabaseManager {
   }
 
   private buildClickHouseWhereClause(filter: TableFilter): string {
-    const { column, operator, value } = filter
+    const { operator, value } = filter
+    const column = this.escapeIdentifier(filter.column)
 
     // Handle NULL operators
     if (operator === 'IS NULL' || operator === 'IS NOT NULL') {
-      return `\`${column}\` ${operator}`
+      return `${column} ${operator}`
     }
 
     // Handle IN and NOT IN operators
     if ((operator === 'IN' || operator === 'NOT IN') && Array.isArray(value)) {
       const values = value.map((v) => this.escapeClickHouseValue(v)).join(', ')
-      return `\`${column}\` ${operator} (${values})`
+      return `${column} ${operator} (${values})`
     }
 
     // Handle LIKE operators - ClickHouse is case-sensitive by default
     if (operator === 'LIKE' || operator === 'NOT LIKE') {
-      return `\`${column}\` ${operator} ${this.escapeClickHouseValue(`%${value}%`)}`
+      return `${column} ${operator} ${this.escapeClickHouseValue(`%${value}%`)}`
     }
 
     // Handle BETWEEN operators
     if (operator === 'BETWEEN' || operator === 'NOT BETWEEN') {
       if (Array.isArray(value) && value.length === 2) {
-        return `\`${column}\` ${operator} ${this.escapeClickHouseValue(value[0])} AND ${this.escapeClickHouseValue(value[1])}`
+        return `${column} ${operator} ${this.escapeClickHouseValue(value[0])} AND ${this.escapeClickHouseValue(value[1])}`
       }
       return ''
     }
 
     // Handle other operators
     if (value !== undefined && value !== null) {
-      return `\`${column}\` ${operator} ${this.escapeClickHouseValue(value)}`
+      return `${column} ${operator} ${this.escapeClickHouseValue(value)}`
     }
 
     return ''
@@ -380,6 +384,15 @@ class ClickHouseManager extends BaseDatabaseManager {
 
   private escapeClickHouseValue(value: any): string {
     return typeof value === 'boolean' ? (value ? '1' : '0') : this.escapeValue(value)
+  }
+
+  private escapeIdentifier(identifier: string): string {
+    return `\`${identifier.replace(/[\\`]/g, '\\$&')}\``
+  }
+
+  private qualifyTable(table: string, database?: string): string {
+    const name = this.escapeIdentifier(table)
+    return database ? `${this.escapeIdentifier(database)}.${name}` : name
   }
 
   // ClickHouse treats backslash as an escape character inside string literals
@@ -410,7 +423,7 @@ class ClickHouseManager extends BaseDatabaseManager {
 
   async getTables(connectionId: string, database?: string): Promise<TablesResult> {
     try {
-      const query = database ? `SHOW TABLES FROM ${database}` : 'SHOW TABLES'
+      const query = database ? `SHOW TABLES FROM ${this.escapeIdentifier(database)}` : 'SHOW TABLES'
       const result = await this.query(connectionId, query)
 
       if (result.success && result.data) {
@@ -441,7 +454,7 @@ class ClickHouseManager extends BaseDatabaseManager {
     database?: string
   ): Promise<TableColumnsResult> {
     try {
-      const fullTableName = database ? `${database}.${tableName}` : tableName
+      const fullTableName = this.qualifyTable(tableName, database)
       const result = await this.query(connectionId, `DESCRIBE ${fullTableName}`)
       if (result.success && result.data) {
         return {
@@ -557,8 +570,8 @@ class ClickHouseManager extends BaseDatabaseManager {
       const pkQuery = `
         SELECT name
         FROM system.columns
-        WHERE database = '${targetDatabase}'
-          AND table = '${tableName}'
+        WHERE database = ${this.quoteString(targetDatabase)}
+          AND table = ${this.quoteString(tableName)}
           AND is_in_primary_key = 1
         ORDER BY position
       `

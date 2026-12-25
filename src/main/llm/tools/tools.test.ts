@@ -3,7 +3,8 @@ import { DatabaseManager } from '../../database/manager'
 import { AITools } from '.'
 
 const db = {
-  query: vi.fn(),
+  queryReadOnly: vi.fn(),
+  queryTable: vi.fn(),
   getTables: vi.fn(),
   getTableSchema: vi.fn(),
   getConnectionInfo: vi.fn()
@@ -13,20 +14,21 @@ let tools: AITools
 
 beforeEach(() => {
   vi.resetAllMocks()
-  db.query.mockResolvedValue({ success: true, message: 'ok', data: [] })
+  db.queryReadOnly.mockResolvedValue({ success: true, message: 'ok', data: [] })
   tools = new AITools(db as unknown as DatabaseManager)
 })
 
 const useDatabase = (type: string) => db.getConnectionInfo.mockReturnValue({ type })
 
 describe('getSampleRows', () => {
-  it('only qualifies the table when a database is given', async () => {
-    await tools.getSampleRows('c1', 'shop', 'users', 3)
-    await tools.getSampleRows('c1', undefined, 'users')
-    expect(db.query.mock.calls.map(([, sql]) => sql)).toEqual([
-      'SELECT * FROM shop.users LIMIT 3',
-      'SELECT * FROM users LIMIT 5'
-    ])
+  it('passes the table name as data instead of building SQL', async () => {
+    await tools.getSampleRows('c1', 'shop', 'users; DROP TABLE users', 3)
+    expect(db.queryTable).toHaveBeenCalledWith('c1', {
+      database: 'shop',
+      table: 'users; DROP TABLE users',
+      limit: 3,
+      skipTotal: true
+    })
   })
 })
 
@@ -55,7 +57,7 @@ describe('analyzeQueryPerformance', () => {
   it('reads the metrics from a PostgreSQL plan', async () => {
     useDatabase('postgresql')
     const plan = { 'Actual Rows': 3, 'Plan Rows': 10, 'Total Cost': 1.5 }
-    db.query.mockResolvedValue({
+    db.queryReadOnly.mockResolvedValue({
       success: true,
       data: [{ 'QUERY PLAN': [{ Plan: plan, 'Execution Time': 0.2 }] }]
     })
@@ -73,7 +75,7 @@ describe('analyzeQueryPerformance', () => {
   it('reads the cost from a MySQL plan', async () => {
     useDatabase('mysql')
     const plan = JSON.stringify({ query_block: { cost_info: { query_cost: '2.75' } } })
-    db.query.mockResolvedValue({ success: true, data: [{ EXPLAIN: plan }] })
+    db.queryReadOnly.mockResolvedValue({ success: true, data: [{ EXPLAIN: plan }] })
     const result = await tools.analyzeQueryPerformance('c1', 'SELECT 1')
     expect(result.analysis?.estimatedCost).toBe(2.75)
   })
@@ -87,10 +89,24 @@ describe('analyzeQueryPerformance', () => {
     }
   )
 
+  it.each([
+    'SELECT 1; DROP TABLE users',
+    'ANALYZE DELETE FROM users',
+    '(ANALYZE) DELETE FROM users'
+  ])('refuses %s', async (sql) => {
+    useDatabase('postgresql')
+    expect((await tools.analyzeQueryPerformance('c1', sql)).success).toBe(false)
+    expect(db.queryReadOnly).not.toHaveBeenCalled()
+  })
+
   it('falls back to a plain EXPLAIN', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     useDatabase('mysql')
-    db.query.mockResolvedValueOnce({ success: false, message: '', error: 'no JSON support' })
+    db.queryReadOnly.mockResolvedValueOnce({
+      success: false,
+      message: '',
+      error: 'no JSON support'
+    })
     const result = await tools.analyzeQueryPerformance('c1', 'SELECT 1')
     expect(result).toMatchObject({ success: true, explainQuery: 'EXPLAIN SELECT 1' })
   })

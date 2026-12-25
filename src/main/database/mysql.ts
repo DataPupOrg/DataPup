@@ -335,7 +335,8 @@ class MySQLManager extends BaseDatabaseManager {
     try {
       const { database, table, filters = [], orderBy = [], limit, offset } = options
 
-      let sql = `SELECT * FROM ${this.escapeIdentifier(database)}.${this.escapeIdentifier(table)}`
+      const name = this.escapeIdentifier(table)
+      let fromClause = `FROM ${database ? `${this.escapeIdentifier(database)}.${name}` : name}`
 
       // Add WHERE clause if filters are provided
       if (filters.length > 0) {
@@ -343,9 +344,11 @@ class MySQLManager extends BaseDatabaseManager {
           .map((filter) => this.buildWhereClause(filter))
           .filter(Boolean)
         if (whereConditions.length > 0) {
-          sql += ` WHERE ${whereConditions.join(' AND ')}`
+          fromClause += ` WHERE ${whereConditions.join(' AND ')}`
         }
       }
+
+      let sql = `SELECT * ${fromClause}`
 
       // Add ORDER BY clause if specified
       if (orderBy.length > 0) {
@@ -363,7 +366,17 @@ class MySQLManager extends BaseDatabaseManager {
         }
       }
 
-      return await this.query(connectionId, sql, sessionId)
+      const result = await this.query(connectionId, sql, sessionId)
+
+      if (result.success && limit) {
+        const count = await this.query(connectionId, `SELECT COUNT(*) AS total ${fromClause}`)
+        if (count.success && count.data?.[0]) {
+          result.totalRows = Number(count.data[0].total)
+          result.hasMore = (offset || 0) + (result.data?.length || 0) < result.totalRows
+        }
+      }
+
+      return result
     } catch (error: any) {
       return {
         success: false,
