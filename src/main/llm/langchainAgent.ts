@@ -9,11 +9,13 @@ import { z } from 'zod'
 import { DatabaseManager } from '../database/manager'
 import { SecureStorage } from '../secureStorage'
 import { AITools } from './tools'
+import { createChatCallbacks } from './chatCallbacks'
 import { logger } from '../utils/logger'
-import { BrowserWindow } from 'electron'
-import { AIProvider } from '../../renderer/contexts/ChatContext'
+import type { AIProvider } from '../../renderer/lib/chat/models'
+import type { ChatEvent } from '../../shared/chatEvents'
 
 interface AgentRequest {
+  requestId: string
   connectionId: string
   query: string
   database?: string
@@ -24,15 +26,9 @@ interface AgentRequest {
 
 interface AgentResponse {
   success: boolean
-  message?: string // The complete formatted response
-  sqlQuery?: string // Extracted SQL for backwards compatibility
-  explanation?: string // Deprecated, use message instead
-  queryResult?: any
+  message?: string
   error?: string
-  toolCalls?: Array<{
-    name: string
-    args: Record<string, unknown>
-  }>
+  cancelled?: boolean
 }
 
 interface AgentState {
@@ -40,8 +36,6 @@ interface AgentState {
   availableDatabases?: string[]
   exploredTables: Set<string>
   toolResultsCache: Map<string, any>
-  lastQuery?: string
-  conversationId: string
 }
 
 interface AgentSession {
@@ -50,11 +44,36 @@ interface AgentSession {
   state: AgentState
 }
 
+/** Rejects as soon as the signal aborts, even while a tool is still busy. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const aborted = new Promise<never>((_, reject) => {
+    const fail = () => reject(new Error('Cancelled'))
+    if (signal.aborted) fail()
+    signal.addEventListener('abort', fail, { once: true })
+  })
+  return Promise.race([work, aborted])
+}
+
+const SYSTEM_PROMPT = `You are Biscuit, the assistant inside DataPup, a database client. You help people explore and query their database.
+
+How you talk:
+- Plain, short and friendly. Lead with the answer. No puns and no dog jokes.
+- Say "I" for yourself. Own your mistakes in one sentence, then fix them.
+
+How you work:
+1. Use the tools to look up tables and columns. Never guess a table or column name.
+2. Reuse what you already learned in this conversation instead of calling a tool again.
+3. If a table is not in the current database, look in the others.
+4. Put SQL in a \`\`\`sql block, one complete query per block.
+5. You cannot run queries or see their results. The person runs them with the Run button, so never say that a query ran or what it returned.
+6. Before a query that changes or deletes data, say plainly what it will change.`
+
 export class LangChainAgent {
   private databaseManager: DatabaseManager
   private secureStorage: SecureStorage
   private aiTools: AITools
   private sessions: Map<string, AgentSession> = new Map()
+  private running: Map<string, AbortController> = new Map()
 
   constructor(databaseManager: DatabaseManager, secureStorage: SecureStorage) {
     this.databaseManager = databaseManager
@@ -90,26 +109,19 @@ export class LangChainAgent {
       case 'claude':
         return new ChatAnthropic({
           apiKey,
-          model: 'claude-3-5-sonnet-20241022',
+          model: modelOverride || 'claude-sonnet-4-6',
           temperature: 0.1,
           maxTokens: 4096
         })
       case 'gemini':
         return new ChatGoogleGenerativeAI({
           apiKey,
-          model: 'gemini-2.0-flash',
+          model: modelOverride || 'gemini-2.0-flash',
           temperature: 0.1
         })
       default:
         throw new Error(`Unsupported provider: ${provider}`)
     }
-  }
-
-  private emitToolEvent(event: string, data: any) {
-    // Send to all renderer windows
-    BrowserWindow.getAllWindows().forEach((window) => {
-      window.webContents.send(event, data)
-    })
   }
 
   private createTools(connectionId: string, state: AgentState) {
@@ -127,11 +139,6 @@ export class LangChainAgent {
             return JSON.stringify(state.toolResultsCache.get(cacheKey))
           }
 
-          this.emitToolEvent('ai:toolCall', {
-            name: 'listDatabases',
-            status: 'running',
-            args: {}
-          })
           const result = await this.aiTools.listDatabases(connectionId)
 
           // Cache the result
@@ -140,11 +147,6 @@ export class LangChainAgent {
             state.availableDatabases = result.databases
           }
 
-          this.emitToolEvent('ai:toolCall', {
-            name: 'listDatabases',
-            status: 'completed',
-            result
-          })
           return JSON.stringify(result)
         }
       }),
@@ -164,12 +166,6 @@ export class LangChainAgent {
             return JSON.stringify(state.toolResultsCache.get(cacheKey))
           }
 
-          this.emitToolEvent('ai:toolCall', {
-            name: 'listTables',
-            status: 'running',
-            args: { database: targetDb }
-          })
-
           const result = await this.aiTools.listTables(connectionId, targetDb)
 
           // Cache the result and track explored tables
@@ -177,12 +173,6 @@ export class LangChainAgent {
             state.toolResultsCache.set(cacheKey, result)
             result.tables.forEach((table) => state.exploredTables.add(table))
           }
-
-          this.emitToolEvent('ai:toolCall', {
-            name: 'listTables',
-            status: 'completed',
-            result
-          })
 
           return JSON.stringify(result)
         }
@@ -264,19 +254,7 @@ export class LangChainAgent {
         func: async ({ sql, database: db }) => {
           const targetDb = db || state.currentDatabase
 
-          this.emitToolEvent('ai:toolCall', {
-            name: 'analyzeQueryPerformance',
-            status: 'running',
-            args: { sql, database: targetDb }
-          })
-
           const result = await this.aiTools.analyzeQueryPerformance(connectionId, sql, targetDb)
-
-          this.emitToolEvent('ai:toolCall', {
-            name: 'analyzeQueryPerformance',
-            status: 'completed',
-            result
-          })
 
           return JSON.stringify(result)
         }
@@ -286,7 +264,24 @@ export class LangChainAgent {
     return tools
   }
 
-  async processQuery(request: AgentRequest): Promise<AgentResponse> {
+  cancel(requestId: string): boolean {
+    const controller = this.running.get(requestId)
+    controller?.abort()
+    return Boolean(controller)
+  }
+
+  async processQuery(
+    request: AgentRequest,
+    onEvent: (event: ChatEvent) => void
+  ): Promise<AgentResponse> {
+    const controller = new AbortController()
+    const { signal } = controller
+    this.running.set(request.requestId, controller)
+
+    const emit = (event: ChatEvent) => {
+      if (!signal.aborted) onEvent(event)
+    }
+
     try {
       const { connectionId, query, database, provider = 'openai', sessionId, model } = request
 
@@ -308,8 +303,7 @@ export class LangChainAgent {
           currentDatabase: database,
           availableDatabases: [],
           exploredTables: new Set(),
-          toolResultsCache: new Map(),
-          conversationId: sessionKey
+          toolResultsCache: new Map()
         }
 
         const modelInstance = await this.getModel(provider, model)
@@ -328,18 +322,7 @@ export class LangChainAgent {
         })
 
         const prompt = ChatPromptTemplate.fromMessages([
-          [
-            'system',
-            `You are an intelligent database agent with memory of our conversation. Your job is to help users explore and query their databases.
-
-IMPORTANT RULES:
-1. Remember what we've already discussed - don't repeat tool calls unnecessarily
-2. Use cached information when available
-3. For questions about tables/schemas, use tools like listTables, getTableSchema
-4. For data queries, generate appropriate SQL
-5. Always verify table exists before generating SQL for it
-6. If a table doesn't exist in current database, explore other databases`
-          ],
+          ['system', SYSTEM_PROMPT],
           new MessagesPlaceholder('chat_history'),
           ['human', '{input}'],
           ['placeholder', '{agent_scratchpad}']
@@ -380,7 +363,6 @@ IMPORTANT RULES:
       if (database) {
         session.state.currentDatabase = database
       }
-      session.state.lastQuery = query
 
       // Build context-aware input
       const contextInfo = []
@@ -411,12 +393,15 @@ IMPORTANT RULES:
       const memoryVars = await session.memory.loadMemoryVariables({})
       logger.debug('Memory state:', JSON.stringify(memoryVars, null, 2))
 
+      const config = { signal, callbacks: [createChatCallbacks(emit)] }
       let result
       try {
-        result = await session.agent.invoke({
-          input: contextualInput
-        })
+        result = await untilAborted(
+          session.agent.invoke({ input: contextualInput }, config),
+          signal
+        )
       } catch (invokeError: any) {
+        if (signal.aborted) throw invokeError
         logger.error('Error during agent invoke:', invokeError)
         logger.error('Error stack:', invokeError.stack)
 
@@ -425,20 +410,11 @@ IMPORTANT RULES:
           logger.warn('Claude message formatting error detected, attempting without memory')
 
           // Create a new agent without memory for this request
-          const modelWithoutMemory = await this.getModel(provider)
+          const modelWithoutMemory = await this.getModel(provider, model)
           const toolsWithoutMemory = this.createTools(connectionId, session.state)
 
           const promptWithoutMemory = ChatPromptTemplate.fromMessages([
-            [
-              'system',
-              `You are an intelligent database agent. Your job is to help users explore and query their databases.
-
-IMPORTANT RULES:
-1. For questions about tables/schemas, use tools like listTables, getTableSchema
-2. For data queries, generate appropriate SQL
-3. Always verify table exists before generating SQL for it
-4. If a table doesn't exist in current database, explore other databases`
-            ],
+            ['system', SYSTEM_PROMPT],
             ['human', '{input}'],
             ['placeholder', '{agent_scratchpad}']
           ])
@@ -456,9 +432,10 @@ IMPORTANT RULES:
             handleParsingErrors: true
           })
 
-          result = await executorWithoutMemory.invoke({
-            input: contextualInput
-          })
+          result = await untilAborted(
+            executorWithoutMemory.invoke({ input: contextualInput }, config),
+            signal
+          )
         } else {
           throw invokeError
         }
@@ -480,39 +457,17 @@ IMPORTANT RULES:
       } else if (result.output && typeof result.output === 'object' && 'text' in result.output) {
         outputText = result.output.text
       }
-      // Format the complete response as markdown
-      let formattedResponse = outputText
 
-      // Extract SQL for backwards compatibility
-      const sqlMatch = outputText.match(/```sql\n([\s\S]*?)\n```/)
-      const sqlQuery = sqlMatch ? sqlMatch[1].trim() : undefined
-
-      // If we have intermediate steps, emit tool events
-      if (result.intermediateSteps && Array.isArray(result.intermediateSteps)) {
-        for (const step of result.intermediateSteps) {
-          if (step && step.action && step.action.tool) {
-            // Emit completed tool event
-            this.emitToolEvent('ai:toolCall', {
-              name: step.action.tool,
-              status: 'completed',
-              args: step.action.toolInput || {}
-            })
-          }
-        }
-      }
-
-      return {
-        success: true,
-        message: formattedResponse,
-        sqlQuery, // For backwards compatibility
-        explanation: formattedResponse // Deprecated, use message instead
-      }
+      return { success: true, message: outputText }
     } catch (error) {
+      if (signal.aborted) return { success: false, cancelled: true }
       logger.error('Error processing query:', error)
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error occurred'
       }
+    } finally {
+      this.running.delete(request.requestId)
     }
   }
 }
