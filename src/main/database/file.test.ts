@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -205,6 +205,10 @@ describe.each([
       expect(manager.isConnected(ID)).toBe(false)
     })
 
+    it('refuses read-only in-memory databases', async () => {
+      expect((await manager.connect(config(type, IN_MEMORY_PATH, true), ID)).success).toBe(false)
+    })
+
     it('blocks writes on read-only connections', async () => {
       const path = join(directory, 'app.db')
       await createFile(path)
@@ -226,7 +230,7 @@ describe.each([
   })
 })
 
-describe('duckdb schemas', () => {
+describe('duckdb', () => {
   it('reads a schema that shares its name with the file', async () => {
     manager = new DuckDBManager()
     const path = join(directory, 'sales.duckdb')
@@ -239,5 +243,29 @@ describe('duckdb schemas', () => {
     expect((await manager.getTables(ID, 'sales')).tables).toEqual(['orders'])
     const result = await manager.queryTable(ID, { database: 'sales', table: 'orders' })
     expect(result).toMatchObject({ success: true, data: [] })
+  })
+
+  it('keeps read-only connections away from other files', async () => {
+    manager = new DuckDBManager()
+    const path = join(directory, 'app.duckdb')
+    const secret = join(directory, 'secret.txt')
+    const output = join(directory, 'out.csv')
+    await createDuckDBFile(path)
+    writeFileSync(secret, 'secret')
+    await manager.connect(config('duckdb', path), ID)
+    await rows('CREATE TABLE t AS SELECT 1 AS id')
+    await manager.disconnect(ID)
+
+    expect((await manager.connect(config('duckdb', path, true), ID)).success).toBe(true)
+    for (const sql of [
+      `SELECT * FROM read_text('${secret}')`,
+      `SELECT 1; COPY (SELECT 1) TO '${output}'`,
+      `SELECT 1; ATTACH '${output}' AS other`,
+      `SELECT 1; SET enable_external_access = true`
+    ]) {
+      expect((await manager.query(ID, sql)).success, sql).toBe(false)
+    }
+    expect(existsSync(output)).toBe(false)
+    expect(await rows('SELECT * FROM t')).toEqual([{ id: 1 }])
   })
 })

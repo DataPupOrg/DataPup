@@ -15,8 +15,14 @@ export class DuckDBManager extends FileDatabaseManager<DuckDBClient> {
 
   protected async open(path: string, readonly: boolean): Promise<DuckDBClient> {
     const { DuckDBInstance } = await import('@duckdb/node-api')
-    // DuckDB cannot open an in-memory database read-only.
-    const options = readonly && path !== IN_MEMORY_PATH ? { access_mode: 'READ_ONLY' } : undefined
+    if (readonly && path === IN_MEMORY_PATH) {
+      throw new Error('In-memory databases cannot be read-only')
+    }
+    // READ_ONLY only protects the database file. Without external access, queries
+    // cannot read or write other files either.
+    const options = readonly
+      ? { access_mode: 'READ_ONLY', enable_external_access: 'false' }
+      : undefined
     // The cache shares one instance per file, which DuckDB requires within a process.
     const instance = await DuckDBInstance.fromCache(path, options)
     const connection = await instance.connect()
