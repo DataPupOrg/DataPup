@@ -88,9 +88,6 @@ export function MainPanel({
   }
 
   const handleConnectionSelect = (connection: any) => {
-    console.log('Connection:', connection)
-    console.log('Read-only:', connection.readonly)
-
     // Trigger database connection for the selected saved connection
     if (onConnectionSelect) {
       onConnectionSelect(connection)

@@ -87,7 +87,6 @@ app.on('window-all-closed', () => {
 // IPC handlers for database operations
 ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
   try {
-    console.log('Testing connection with config:', connectionConfig)
     const result = await databaseManager.testConnection(connectionConfig as DatabaseConfig)
     return result
   } catch (error) {
@@ -102,9 +101,6 @@ ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
 
 ipcMain.handle('db:connect', async (_, connectionConfig) => {
   try {
-    console.log('Main process received connection config:', connectionConfig)
-    console.log('Secure flag in config:', connectionConfig.secure)
-
     // Generate a unique ID for the connection
     const connectionId = `conn_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
 
@@ -441,9 +437,7 @@ ipcMain.handle('db:getConnectionInfo', async (_, connectionId: string) => {
 // IPC handler for AI processing
 ipcMain.handle('ai:process', async (_, request) => {
   try {
-    console.log('Processing AI query:', request.query)
     const result = await aiAgent.processQuery(request)
-    console.log('AI query result:', result)
     return result
   } catch (error) {
     console.error('AI query error:', error)

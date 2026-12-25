@@ -278,7 +278,6 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
           // Update the tab to indicate it's saved
           handleUpdateTabContent(activeTab.id, { isDirty: false })
           // Show a subtle notification or just log
-          console.log('Query saved successfully as:', name)
         }
       } catch (error) {
         console.error('Failed to save query:', error)

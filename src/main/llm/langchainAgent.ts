@@ -356,8 +356,7 @@ IMPORTANT RULES:
           tools,
           memory,
           maxIterations: 15,
-          handleParsingErrors: true,
-          verbose: true
+          handleParsingErrors: true
         })
 
         session = { agent, memory, state }

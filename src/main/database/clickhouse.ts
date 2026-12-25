@@ -264,7 +264,6 @@ class ClickHouseManager extends BaseDatabaseManager {
           })
         } catch (killError) {
           // Ignore errors from KILL QUERY as the query might have already finished
-          console.log('KILL QUERY error (expected if query already finished):', killError)
         }
       }
 
@@ -415,8 +414,6 @@ class ClickHouseManager extends BaseDatabaseManager {
     database?: string
   ): Promise<{ success: boolean; tables?: string[]; message: string }> {
     try {
-      console.log('DEBUG: Getting tables for database:', database)
-
       // For ClickHouse, we need to use the correct syntax
       let query: string
       if (database) {
@@ -425,20 +422,14 @@ class ClickHouseManager extends BaseDatabaseManager {
         query = 'SHOW TABLES'
       }
 
-      console.log('DEBUG: Executing query:', query)
       const result = await this.query(connectionId, query)
-
-      console.log('DEBUG: Query result:', result)
 
       if (result.success && result.data) {
         const tables = result.data.map((row: any) => {
           // ClickHouse returns different column names depending on the version
           const tableName = row.name || row.table || row[0] || Object.values(row)[0]
-          console.log('DEBUG: Processing table row:', row, '-> tableName:', tableName)
           return tableName
         })
-
-        console.log('DEBUG: Found tables:', tables)
 
         return {
           success: true,

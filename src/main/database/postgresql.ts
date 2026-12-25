@@ -148,12 +148,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
   }
 
   async query(connectionId: string, sql: string, queryId?: string): Promise<QueryResult> {
-    console.log('PostgreSQL query called with connectionId:', connectionId)
-    console.log('Available connections:', Array.from(this.connections.keys()))
-
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
-      console.log('Connection not found or not connected:', connection)
       throw new Error('No active PostgreSQL connection')
     }
 
@@ -214,25 +210,19 @@ class PostgreSQLManager extends BaseDatabaseManager {
   async getDatabases(
     connectionId: string
   ): Promise<{ success: boolean; databases?: string[]; message: string }> {
-    console.log('PostgreSQL getDatabases called for connectionId:', connectionId)
-
     const result = await this.query(
       connectionId,
       'SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname'
     )
 
-    console.log('PostgreSQL getDatabases query result:', result)
-
     if (result.success && result.data) {
       const databases = result.data.map((row: any) => row.datname)
-      console.log('PostgreSQL databases found:', databases)
       return {
         success: true,
         databases,
         message: `Found ${databases.length} databases`
       }
     }
-    console.log('PostgreSQL getDatabases failed:', result.error)
     return {
       success: false,
       message: result.error || 'Failed to get databases'
@@ -243,13 +233,6 @@ class PostgreSQLManager extends BaseDatabaseManager {
     connectionId: string,
     database?: string
   ): Promise<{ success: boolean; tables?: string[]; message: string }> {
-    console.log(
-      'PostgreSQL getTables called for connectionId:',
-      connectionId,
-      'database:',
-      database
-    )
-
     const result = await this.query(
       connectionId,
       `SELECT schemaname, tablename FROM pg_tables
@@ -259,18 +242,14 @@ class PostgreSQLManager extends BaseDatabaseManager {
        ORDER BY schemaname, tablename`
     )
 
-    console.log('PostgreSQL getTables query result:', result)
-
     if (result.success && result.data) {
       const tables = result.data.map((row: any) => `${row.schemaname}.${row.tablename}`)
-      console.log('PostgreSQL tables found:', tables)
       return {
         success: true,
         tables,
         message: `Found ${tables.length} tables`
       }
     }
-    console.log('PostgreSQL getTables failed:', result.error)
     return {
       success: false,
       message: result.error || 'Failed to get tables'
@@ -391,19 +370,10 @@ class PostgreSQLManager extends BaseDatabaseManager {
     options: TableQueryOptions,
     sessionId?: string
   ): Promise<QueryResult> {
-    console.log('PostgreSQL queryTable called with options:', options)
     const { database, table, filters, orderBy, limit, offset } = options
 
     const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
 
-    console.log(
-      'PostgreSQL queryTable - database param:',
-      database,
-      'using schema:',
-      schemaName,
-      'table:',
-      actualTableName
-    )
     const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
 
     let sql = `SELECT * FROM ${qualifiedTable}`
@@ -431,8 +401,6 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (offset) {
       sql += ` OFFSET ${offset}`
     }
-
-    console.log('PostgreSQL queryTable SQL:', sql)
 
     // Execute the main query
     const result = await this.query(connectionId, sql, sessionId)

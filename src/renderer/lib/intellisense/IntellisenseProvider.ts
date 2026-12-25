@@ -33,8 +33,6 @@ export abstract class IntellisenseProvider {
   ): Monaco.languages.CompletionItem[]
 
   async provideCompletionItems(model: any, position: Position): Promise<CompletionList> {
-    console.log('IntellisenseProvider: Getting completions at position', position)
-
     const schema = await this.schemaCache.getSchema()
     const context = this.contextParser.parseContext(model, position)
 
@@ -46,13 +44,6 @@ export abstract class IntellisenseProvider {
       endLineNumber: position.lineNumber,
       endColumn: wordInfo.endColumn
     }
-
-    console.log('Context:', {
-      type: context.type,
-      currentWord: context.currentWord,
-      currentClause: context.currentClause,
-      availableTables: context.availableTables
-    })
 
     const suggestions: Monaco.languages.CompletionItem[] = []
 
@@ -81,11 +72,7 @@ export abstract class IntellisenseProvider {
         suggestions.push(...this.getGeneralSuggestions(context, schema, position, range))
     }
 
-    console.log('Total suggestions before filtering:', suggestions.length)
-    const filtered = this.sortAndFilterSuggestions(suggestions, context)
-    console.log('Total suggestions after filtering:', filtered.length)
-
-    return { suggestions: filtered }
+    return { suggestions: this.sortAndFilterSuggestions(suggestions, context) }
   }
 
   protected getKeywordSuggestions(
