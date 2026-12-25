@@ -7,6 +7,8 @@ export interface BaseTab {
 export interface QueryTab extends BaseTab {
   type: 'query'
   query: string
+  /** Chat query block this tab was opened for. */
+  chatBlockId?: string
 }
 
 export interface TableTab extends BaseTab {

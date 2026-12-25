@@ -46,7 +46,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
     ])
     const [activeTabId, setActiveTabId] = useState('1')
     const [results, setResults] = useState<Record<string, QueryExecutionResult>>({})
-    const [isExecuting, setIsExecuting] = useState(false)
+    const [executingTabs, setExecutingTabs] = useState<Record<string, boolean>>({})
     const [selectedText, setSelectedText] = useState('')
     const editorRef = useRef<any>(null)
     const executeQueryRef = useRef<() => void>(() => {})
@@ -57,6 +57,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
 
     const activeTab = tabs.find((tab) => tab.id === activeTabId)
     const activeResult = activeTab ? results[activeTab.id] : null
+    const isExecuting = Boolean(activeTab && executingTabs[activeTab.id])
 
     const handleEditorDidMount = useCallback((editor: any, monaco: Monaco) => {
       editorRef.current = editor
@@ -133,11 +134,9 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
         }
 
         // Clean up results
-        const newResults = { ...results }
-        delete newResults[tabId]
-        setResults(newResults)
+        setResults(({ [tabId]: _closed, ...rest }) => rest)
       },
-      [tabs, activeTabId, results]
+      [tabs, activeTabId]
     )
 
     const handleSelectTab = useCallback((tabId: string) => {
@@ -191,14 +190,16 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
       }
     }, [handleNewTab, onRegisterNewTabHandler])
 
-    const executeQuery = useCallback(
-      async (queryToExecute: string, forceUnlimited = false) => {
-        if (!activeTab || activeTab.type !== 'query') return
-
-        if (!queryToExecute.trim()) return
+    const executeInTab = useCallback(
+      async (
+        tabId: string,
+        queryToExecute: string,
+        forceUnlimited = false
+      ): Promise<QueryExecutionResult> => {
+        let result: QueryExecutionResult
+        setExecutingTabs((prev) => ({ ...prev, [tabId]: true }))
 
         try {
-          setIsExecuting(true)
           const startTime = Date.now()
 
           let finalQuery = queryToExecute.trim()
@@ -219,27 +220,32 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
           const queryResult = await window.api.database.query(connectionId, finalQuery)
           const executionTime = Date.now() - startTime
 
-          const result: QueryExecutionResult = {
+          result = {
             ...queryResult,
             executionTime,
             rowCount: queryResult.data?.length || 0
           }
-
-          setResults({ ...results, [activeTab.id]: result })
         } catch (error) {
-          setResults({
-            ...results,
-            [activeTab.id]: {
-              success: false,
-              message: 'Query execution failed',
-              error: error instanceof Error ? error.message : 'Unknown error'
-            }
-          })
-        } finally {
-          setIsExecuting(false)
+          result = {
+            success: false,
+            message: 'Query execution failed',
+            error: error instanceof Error ? error.message : 'Unknown error'
+          }
         }
+
+        setResults((prev) => ({ ...prev, [tabId]: result }))
+        setExecutingTabs((prev) => ({ ...prev, [tabId]: false }))
+        return result
       },
-      [activeTab, results, connectionId, queryLimitOverride]
+      [connectionId, queryLimitOverride]
+    )
+
+    const executeQuery = useCallback(
+      async (queryToExecute: string, forceUnlimited = false) => {
+        if (activeTab?.type !== 'query' || !queryToExecute.trim()) return
+        await executeInTab(activeTab.id, queryToExecute, forceUnlimited)
+      },
+      [activeTab, executeInTab]
     )
 
     const handleExecuteQuery = useCallback(async () => {
@@ -291,23 +297,25 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
       saveQueryRef.current = handleSaveQuery
     }, [handleSaveQuery])
 
-    const handleExecuteQueryFromAI = async (sqlQuery: string) => {
-      // Update the editor content with the SQL query
-      if (activeTab && activeTab.type === 'query') {
-        handleUpdateTabContent(activeTab.id, {
-          query: sqlQuery,
-          isDirty: true
-        })
+    // Runs a chat query in its own tab, so it never replaces SQL in an open one.
+    const runFromChat = useCallback(
+      (chatBlockId: string, query: string, title: string) => {
+        const existing = tabs.find((tab) => tab.type === 'query' && tab.chatBlockId === chatBlockId)
+        const tabId = existing?.id ?? chatBlockId
 
-        // Update the editor value
-        if (editorRef.current) {
-          editorRef.current.setValue(sqlQuery)
+        if (existing) {
+          handleUpdateTabContent(tabId, { query })
+        } else {
+          setTabs((prev) => [
+            ...prev,
+            { id: tabId, type: 'query', title, query, isDirty: true, chatBlockId }
+          ])
         }
-      }
-
-      // Execute the query
-      await executeQuery(sqlQuery)
-    }
+        handleSelectTab(tabId)
+        return executeInTab(tabId, query)
+      },
+      [tabs, handleUpdateTabContent, handleSelectTab, executeInTab]
+    )
 
     const formatQuery = () => {
       if (editorRef.current) {
@@ -334,9 +342,9 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
         executeQueryDirectly: async (query: string) => {
           await executeQuery(query)
         },
-        executeQueryFromAI: handleExecuteQueryFromAI
+        runFromChat
       }),
-      [activeTab, handleUpdateTabContent, executeQuery, handleExecuteQueryFromAI]
+      [activeTab, handleUpdateTabContent, executeQuery, runFromChat]
     )
 
     const formatResult = (data: any[], result?: QueryExecutionResult) => {
