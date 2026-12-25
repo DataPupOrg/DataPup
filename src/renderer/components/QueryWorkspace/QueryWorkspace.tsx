@@ -609,6 +609,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
           {activeTab && activeTab.type === 'table' && (
             <Box style={{ flex: 1, overflow: 'hidden' }}>
               <TableView
+                key={activeTab.id}
                 connectionId={connectionId}
                 database={activeTab.database}
                 tableName={activeTab.tableName}
