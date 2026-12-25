@@ -64,6 +64,20 @@ export function describeError(message: string, provider: string): ChatError {
       needsKey: false
     }
   }
+  if (/\b404\b.*model|model.*no longer available/is.test(message)) {
+    return {
+      title: `${provider} no longer offers this model`,
+      detail: 'Choose another model under the message box and try again.',
+      needsKey: false
+    }
+  }
+  if (/\b503\b|\b529\b|overloaded/i.test(message)) {
+    return {
+      title: `${provider} is busy right now`,
+      detail: 'Try again in a moment, or choose another model under the message box.',
+      needsKey: false
+    }
+  }
   if (/connection error|fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed? ?out/i.test(message)) {
     return {
       title: `I couldn't reach ${provider}`,

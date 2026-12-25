@@ -11,8 +11,9 @@ export function Composer() {
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const label = findProvider(provider)?.label
-  const hasTurns = chat.turns.length > 0
-  const lockedTitle = hasTurns ? 'Start a new chat to change the model' : undefined
+  // A model that failed can be swapped before asking again
+  const isLocked = chat.turns.some((turn) => turn.status !== 'failed')
+  const lockedTitle = isLocked ? 'Start a new chat to change the model' : undefined
 
   useEffect(() => {
     if (tables.length > 0) inputRef.current?.focus()
@@ -70,11 +71,11 @@ export function Composer() {
             <Select.Root
               size="1"
               value={provider}
-              disabled={hasTurns}
+              disabled={isLocked}
               onValueChange={(value) => chat.setProvider(value as AIProvider)}
             >
               <Select.Trigger variant="ghost" color="gray" aria-label="Provider" />
-              <Select.Content>
+              <Select.Content position="popper" side="top" align="start">
                 {aiProviderCatalog.map((p) => (
                   <Select.Item key={p.id} value={p.id}>
                     {p.label}
@@ -82,9 +83,9 @@ export function Composer() {
                 ))}
               </Select.Content>
             </Select.Root>
-            <Select.Root size="1" value={model} disabled={hasTurns} onValueChange={chat.setModel}>
+            <Select.Root size="1" value={model} disabled={isLocked} onValueChange={chat.setModel}>
               <Select.Trigger variant="ghost" color="gray" aria-label="Model" />
-              <Select.Content>
+              <Select.Content position="popper" side="top" align="start">
                 {findProvider(provider)?.models.map((m) => (
                   <Select.Item key={m.id} value={m.id}>
                     {m.label}

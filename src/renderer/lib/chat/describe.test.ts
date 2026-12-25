@@ -40,6 +40,12 @@ describe('describeError', () => {
     ['401 Incorrect API key provided', "OpenAI didn't accept the API key", true],
     ['No API key found for openai', "OpenAI didn't accept the API key", true],
     ['429 You exceeded your current quota', 'OpenAI is limiting requests', false],
+    [
+      '[404 Not Found] This model is no longer available.',
+      'OpenAI no longer offers this model',
+      false
+    ],
+    ['[503 Service Unavailable] High demand', 'OpenAI is busy right now', false],
     ['Connection error.', "I couldn't reach OpenAI", false]
   ])('explains "%s"', (message, title, needsKey) => {
     expect(describeError(message, 'OpenAI')).toMatchObject({ title, needsKey })
