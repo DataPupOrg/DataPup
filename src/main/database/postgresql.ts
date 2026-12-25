@@ -1,10 +1,12 @@
 import { BaseDatabaseManager } from './base'
 import { errorMessage } from './errors'
+import { QueryQueue } from './queryQueue'
 import {
   DatabaseConfig,
   ConnectionResult,
   QueryResult,
   DatabaseCapabilities,
+  QueryType,
   TableSchema,
   ColumnSchema,
   TableQueryOptions,
@@ -35,7 +37,8 @@ interface PostgreSQLConnection {
   client: any // pg.Client instance
   isConnected: boolean
   lastUsed: Date
-  queue: Promise<unknown>
+  /** Keeps other queries out of a transaction that is still open. */
+  queue: QueryQueue
 }
 
 class PostgreSQLManager extends BaseDatabaseManager {
@@ -94,7 +97,15 @@ class PostgreSQLManager extends BaseDatabaseManager {
         client,
         isConnected: true,
         lastUsed: new Date(),
-        queue: Promise.resolve()
+        queue: new QueryQueue(async () => {
+          const canceller = new Client(clientConfig)
+          await canceller.connect()
+          try {
+            await canceller.query('SELECT pg_cancel_backend($1)', [(client as any).processID])
+          } finally {
+            await canceller.end()
+          }
+        })
       }
 
       this.connections.set(connectionId, connection)
@@ -182,8 +193,18 @@ class PostgreSQLManager extends BaseDatabaseManager {
     return String(value)
   }
 
-  async query(connectionId: string, sql: string, _queryId?: string): Promise<QueryResult> {
-    return this.execute(connectionId, sql, this.isReadOnly(connectionId))
+  async query(connectionId: string, sql: string, queryId?: string): Promise<QueryResult> {
+    return this.execute(connectionId, sql, this.isReadOnly(connectionId), queryId)
+  }
+
+  async cancelQuery(
+    connectionId: string,
+    queryId: string
+  ): Promise<{ success: boolean; message: string }> {
+    const cancelled = await this.connections.get(connectionId)?.queue.cancel(queryId)
+    return cancelled
+      ? { success: true, message: 'Query cancelled' }
+      : { success: false, message: 'The query is no longer running' }
   }
 
   async queryReadOnly(connectionId: string, sql: string): Promise<QueryResult> {
@@ -193,7 +214,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
   private async execute(
     connectionId: string,
     sql: string,
-    readOnly: boolean
+    readOnly: boolean,
+    queryId?: string
   ): Promise<QueryResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
@@ -214,18 +236,27 @@ class PostgreSQLManager extends BaseDatabaseManager {
     connection.lastUsed = new Date()
 
     try {
-      const result = await this.enqueue<any>(connection, () =>
-        readOnly
-          ? this.runInReadOnlyTransaction(connection.client, sql)
-          : connection.client.query(sql)
+      const result = await connection.queue.run<any>(
+        () =>
+          readOnly
+            ? this.runInReadOnlyTransaction(connection.client, sql)
+            : connection.client.query(sql),
+        queryId
       )
 
-      return {
-        success: true,
-        data: result.rows || [],
-        message: 'Query executed successfully',
-        affectedRows: result.rowCount || 0
-      }
+      // A query that starts with WITH can still be a write
+      const detected = this.detectQueryType(sql)
+      const queryType =
+        detected === QueryType.SELECT && result.command !== 'SELECT' ? QueryType.OTHER : detected
+
+      return this.createQueryResult(
+        true,
+        'Query executed successfully',
+        result.rows || [],
+        undefined,
+        queryType,
+        result.rowCount || 0
+      )
     } catch (error: any) {
       console.error('PostgreSQL query error:', error)
       return {
@@ -251,13 +282,6 @@ class PostgreSQLManager extends BaseDatabaseManager {
     } finally {
       await client.query('ROLLBACK')
     }
-  }
-
-  // Queries run one at a time so that none slips into another query's transaction
-  private enqueue<T>(connection: PostgreSQLConnection, task: () => Promise<T>): Promise<T> {
-    const result = connection.queue.then(task)
-    connection.queue = result.catch(() => {})
-    return result
   }
 
   async getDatabases(connectionId: string): Promise<DatabasesResult> {

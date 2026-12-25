@@ -5,7 +5,8 @@ const client = {
   connect: vi.fn(),
   query: vi.fn(),
   end: vi.fn(),
-  getTransactionStatus: vi.fn()
+  getTransactionStatus: vi.fn(),
+  processID: 42
 }
 
 vi.mock('pg', () => ({
@@ -133,5 +134,37 @@ describe('row operations', () => {
   it('writes objects as JSON', async () => {
     await manager.insertRow('c1', 'users', { meta: { a: "it's" } })
     expect(lastSql()).toBe(`INSERT INTO "public"."users" ("meta") VALUES ('{"a":"it''s"}')`)
+  })
+})
+
+describe('cancelling', () => {
+  it('stops a running query from a second connection', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail = (_error: Error) => {}
+    client.query.mockImplementation((sql) =>
+      sql === 'SELECT pg_sleep(60)'
+        ? new Promise((_, reject) => (fail = reject))
+        : Promise.resolve({ rows: [] })
+    )
+    const running = manager.query('c1', 'SELECT pg_sleep(60)', 'q1')
+    await vi.waitFor(() => expect(client.query).toHaveBeenCalled())
+
+    expect(await manager.cancelQuery('c1', 'q1')).toMatchObject({ success: true })
+    expect(client.query).toHaveBeenLastCalledWith('SELECT pg_cancel_backend($1)', [42])
+
+    fail(new Error('canceling statement due to user request'))
+    expect((await running).success).toBe(false)
+    expect((await manager.cancelQuery('c1', 'q1')).success).toBe(false)
+  })
+})
+
+describe('query types', () => {
+  it.each([
+    ['WITH a AS (SELECT 1) SELECT * FROM a', 'SELECT', 'SELECT'],
+    ['WITH a AS (SELECT 1) DELETE FROM users', 'DELETE', 'OTHER'],
+    ['DELETE FROM users', 'DELETE', 'DELETE']
+  ])('detects the type of %s', async (sql, command, queryType) => {
+    client.query.mockResolvedValue({ rows: [], rowCount: 0, command })
+    expect((await manager.query('c1', sql)).queryType).toBe(queryType)
   })
 })
