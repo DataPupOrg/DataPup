@@ -102,7 +102,7 @@ ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
 ipcMain.handle('db:connect', async (_, connectionConfig) => {
   try {
     // Generate a unique ID for the connection
-    const connectionId = `conn_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+    const connectionId = `conn_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
 
     // Create connection object
     const connection: DatabaseConnection = {
@@ -173,53 +173,39 @@ ipcMain.handle('db:disconnect', async (_, connectionId?: string) => {
   }
 })
 
+function recordQuery(
+  connectionId: string,
+  query: string,
+  startTime: number,
+  result: { success: boolean; data?: any[]; error?: string }
+): void {
+  const connectionInfo = databaseManager.getConnectionInfo(connectionId)
+  if (!connectionInfo) return
+
+  const savedConnection = secureStorage.getConnection(connectionId)
+  queryHistoryService.addQueryToHistory({
+    connectionId,
+    connectionType: connectionInfo.type,
+    connectionName: savedConnection?.name || `${connectionInfo.host}:${connectionInfo.port}`,
+    query,
+    executionTime: Date.now() - startTime,
+    rowCount: result.data?.length,
+    success: result.success,
+    errorMessage: result.error
+  })
+}
+
 ipcMain.handle('db:query', async (_, connectionId: string, query: string, sessionId?: string) => {
   const startTime = Date.now()
+  const result = await databaseManager.query(connectionId, query, sessionId)
+
   try {
-    const result = await databaseManager.query(connectionId, query, sessionId)
-
-    // Get connection info for history
-    const connectionInfo = databaseManager.getConnectionInfo(connectionId)
-    if (connectionInfo) {
-      const savedConnection = secureStorage.getConnection(connectionId)
-      queryHistoryService.addQueryToHistory({
-        connectionId,
-        connectionType: connectionInfo.type || 'unknown',
-        connectionName: savedConnection?.name || `${connectionInfo.host}:${connectionInfo.port}`,
-        query,
-        executionTime: Date.now() - startTime,
-        rowCount: result.data?.length,
-        success: result.success,
-        errorMessage: result.error
-      })
-    }
-
-    return result
+    recordQuery(connectionId, query, startTime, result)
   } catch (error) {
-    console.error('Query execution error:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-
-    // Also log failed queries
-    const connectionInfo = databaseManager.getConnectionInfo(connectionId)
-    if (connectionInfo) {
-      const savedConnection = secureStorage.getConnection(connectionId)
-      queryHistoryService.addQueryToHistory({
-        connectionId,
-        connectionType: connectionInfo.type || 'unknown',
-        connectionName: savedConnection?.name || `${connectionInfo.host}:${connectionInfo.port}`,
-        query,
-        executionTime: Date.now() - startTime,
-        success: false,
-        errorMessage
-      })
-    }
-
-    return {
-      success: false,
-      message: 'Query execution failed',
-      error: errorMessage
-    }
+    console.error('Error recording query history:', error)
   }
+
+  return result
 })
 
 ipcMain.handle(

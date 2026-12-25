@@ -118,8 +118,8 @@ class QueryHistoryService {
       entry.connectionType,
       entry.connectionName,
       entry.query,
-      entry.executionTime || null,
-      entry.rowCount || null,
+      entry.executionTime ?? null,
+      entry.rowCount ?? null,
       entry.success ? 1 : 0,
       entry.errorMessage || null
     )
@@ -193,10 +193,10 @@ class QueryHistoryService {
       connectionType: row.connection_type,
       connectionName: row.connection_name,
       query: row.query,
-      executionTime: row.execution_time,
-      rowCount: row.row_count,
+      executionTime: row.execution_time ?? undefined,
+      rowCount: row.row_count ?? undefined,
       success: row.success === 1,
-      errorMessage: row.error_message,
+      errorMessage: row.error_message ?? undefined,
       createdAt: row.created_at
     }))
   }
@@ -286,9 +286,9 @@ class QueryHistoryService {
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
-      description: row.description,
+      description: row.description ?? undefined,
       query: row.query,
-      connectionType: row.connection_type,
+      connectionType: row.connection_type ?? undefined,
       tags: row.tags ? JSON.parse(row.tags) : [],
       createdAt: row.created_at,
       updatedAt: row.updated_at
