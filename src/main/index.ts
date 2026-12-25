@@ -421,10 +421,12 @@ ipcMain.handle('db:getConnectionInfo', async (_, connectionId: string) => {
 })
 
 // IPC handler for AI processing
-ipcMain.handle('ai:process', async (_, request) => {
+ipcMain.handle('ai:process', async (event, request) => {
   try {
-    const result = await aiAgent.processQuery(request)
-    return result
+    return await aiAgent.processQuery(request, (chatEvent) => {
+      if (event.sender.isDestroyed()) return
+      event.sender.send('ai:event', { ...chatEvent, requestId: request.requestId })
+    })
   } catch (error) {
     console.error('AI query error:', error)
     return {
@@ -433,6 +435,8 @@ ipcMain.handle('ai:process', async (_, request) => {
     }
   }
 })
+
+ipcMain.handle('ai:cancel', (_, requestId: string) => aiAgent.cancel(requestId))
 
 // IPC handlers for secure storage
 ipcMain.handle('secureStorage:get', async (_, key: string) => {

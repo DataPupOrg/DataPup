@@ -60,10 +60,11 @@ const api = {
     update: (id: string, updates: any) => ipcRenderer.invoke('connections:update', id, updates)
   },
   ai: {
-    process: (request: any) => ipcRenderer.invoke('ai:process', request)
+    process: (request: any) => ipcRenderer.invoke('ai:process', request),
+    cancel: (requestId: string) => ipcRenderer.invoke('ai:cancel', requestId)
   },
   on: (channel: string, callback: (event: any, ...args: any[]) => void) => {
-    const validChannels = ['ai:toolCall']
+    const validChannels = ['ai:event']
     if (validChannels.includes(channel)) {
       const listener = (_event: any, ...args: any[]) => callback(_event, ...args)
       ipcRenderer.on(channel, listener)
