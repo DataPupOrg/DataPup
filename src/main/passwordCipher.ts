@@ -1,9 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'crypto'
 
 export interface OsCipher {
-  isEncryptionAvailable(): boolean
-  encryptString(plainText: string): Buffer
-  decryptString(encrypted: Buffer): string
+  isEncryptionAvailable(): Promise<boolean>
+  encryptString(plainText: string): Promise<Buffer>
+  decryptString(encrypted: Buffer): Promise<string>
 }
 
 const OS_PREFIX = 'safe:'
@@ -14,7 +14,9 @@ const TAG_LENGTH = 16
 /**
  * Encrypts secrets with the OS keychain, or with a random key kept on this
  * computer when there is no keychain. Values without a prefix come from older
- * releases, whose key can be guessed. They are only ever read.
+ * releases, whose key can be guessed. They are only ever read. An empty secret,
+ * such as the password of a SQLite file, is stored as it is, so it never makes
+ * macOS ask for access to the keychain.
  */
 export function createPasswordCipher(
   legacyKey: string,
@@ -47,17 +49,20 @@ export function createPasswordCipher(
 
   return {
     /** Whether a value should be encrypted again with the best key available now. */
-    isOutdated: (value: string): boolean =>
+    isOutdated: async (value: string): Promise<boolean> =>
+      value !== '' &&
       !value.startsWith(OS_PREFIX) &&
-      (osCipher.isEncryptionAvailable() || !value.startsWith(LOCAL_PREFIX)),
+      (!value.startsWith(LOCAL_PREFIX) || (await osCipher.isEncryptionAvailable())),
 
-    encrypt(text: string): string {
-      return osCipher.isEncryptionAvailable()
-        ? OS_PREFIX + osCipher.encryptString(text).toString('base64')
+    async encrypt(text: string): Promise<string> {
+      if (text === '') return ''
+      return (await osCipher.isEncryptionAvailable())
+        ? OS_PREFIX + (await osCipher.encryptString(text)).toString('base64')
         : LOCAL_PREFIX + encryptLocal(text)
     },
 
-    decrypt(value: string): string {
+    async decrypt(value: string): Promise<string> {
+      if (value === '') return ''
       if (value.startsWith(OS_PREFIX)) {
         return osCipher.decryptString(Buffer.from(value.slice(OS_PREFIX.length), 'base64'))
       }

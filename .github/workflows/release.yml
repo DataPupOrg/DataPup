@@ -38,6 +38,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run dist -- --publish never
+        env:
+          # The Mac builds are signed ad hoc, which needs no secrets.
+          CSC_FOR_PULL_REQUEST: true
       - name: Check the Mac signature
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict dist/mac*/DataPup.app

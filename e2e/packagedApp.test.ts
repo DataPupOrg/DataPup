@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process'
 import { createCipheriv, createHash, randomBytes } from 'crypto'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -151,4 +152,28 @@ describe('packaged app', () => {
       expect(password).toBe(PASSWORD)
     }
   })
+
+  // Replaces the DataPup keychain entry and leaves a prompt open, so it only runs in CI.
+  it.runIf(process.platform === 'darwin' && process.env.CI)(
+    'stays usable while macOS asks for access to the keychain',
+    async () => {
+      const entry = ['-s', 'data-pup Safe Storage']
+      const details = execFileSync('security', ['find-generic-password', ...entry]).toString()
+      const account = /"acct"<blob>="(.*)"/.exec(details)![1]
+      execFileSync('security', ['delete-generic-password', ...entry])
+      execFileSync('security', ['add-generic-password', ...entry, '-a', account, '-w', 'a2V5'])
+
+      const page = await start(join(folder, 'keychain-prompt'))
+      const outcome = await page.evaluate(async () => {
+        const { api } = window as any
+        const wait = (ms: number) => new Promise((done) => setTimeout(() => done('waiting'), ms))
+        const saving = api.secureStorage.set('ai-api-key-claude', 'key').then(() => 'saved')
+        await wait(3000)
+        const listing = api.connections.getAll().then(() => 'listed')
+        return Promise.all([Promise.race([saving, wait(0)]), Promise.race([listing, wait(5000)])])
+      })
+
+      expect(outcome).toEqual(['waiting', 'listed'])
+    }
+  )
 })
