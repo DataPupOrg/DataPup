@@ -51,6 +51,7 @@ declare global {
         ) => Promise<{ success: boolean; schema?: any[]; message: string; error?: string }>
         isConnected: (connectionId: string) => Promise<{ success: boolean; isConnected: boolean }>
         isReadOnly: (connectionId: string) => Promise<{ success: boolean; isReadOnly: boolean }>
+        chooseFile: (extensions: string[]) => Promise<string | null>
         getSupportedTypes: () => Promise<{ success: boolean; types: string[] }>
         getAllConnections: () => Promise<{ success: boolean; connections: string[] }>
         getTableFullSchema: (

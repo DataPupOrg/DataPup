@@ -24,11 +24,9 @@ DataPup is an open-source database client designed to make database management i
 
 - **ClickHouse** - Full support with optimized query execution
 - **PostgreSQL** - Complete support for the world's most advanced open source database
-
-### Coming Soon (Available in 2 weeks)
-
-- **MySQL** - Full compatibility with MySQL and MariaDB
-- **SQLite** - Local database support for development and testing
+- **MySQL** and **MariaDB** - Browse, query and edit over the MySQL protocol
+- **SQLite** - Open a local database file
+- **DuckDB** - Open a local database file for analytics
 
 ## Development
 

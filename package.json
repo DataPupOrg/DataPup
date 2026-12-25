@@ -89,6 +89,7 @@
   },
   "dependencies": {
     "@clickhouse/client": "^1.11.2",
+    "@duckdb/node-api": "^2.0.1-r.2",
     "@google/generative-ai": "^0.24.1",
     "@langchain/anthropic": "^0.3.24",
     "@langchain/core": "^0.3.66",
