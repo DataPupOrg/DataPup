@@ -248,22 +248,25 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
       [activeTab, executeInTab]
     )
 
-    const handleExecuteQuery = useCallback(async () => {
-      if (!activeTab || activeTab.type !== 'query') return
+    const handleExecuteQuery = useCallback(
+      async (forceUnlimited = false) => {
+        if (!activeTab || activeTab.type !== 'query') return
 
-      let queryToExecute = ''
+        let queryToExecute = ''
 
-      // If there's selected text, use only that
-      if (selectedText && selectedText.trim()) {
-        queryToExecute = selectedText.trim()
-      } else {
-        // Otherwise use the full editor content
-        const currentQuery = editorRef.current?.getValue() || activeTab.query
-        queryToExecute = currentQuery.trim()
-      }
+        // If there's selected text, use only that
+        if (selectedText && selectedText.trim()) {
+          queryToExecute = selectedText.trim()
+        } else {
+          // Otherwise use the full editor content
+          const currentQuery = editorRef.current?.getValue() || activeTab.query
+          queryToExecute = currentQuery.trim()
+        }
 
-      await executeQuery(queryToExecute)
-    }, [activeTab, selectedText, executeQuery])
+        await executeQuery(queryToExecute, forceUnlimited)
+      },
+      [activeTab, selectedText, executeQuery]
+    )
 
     const handleSaveQuery = useCallback(async () => {
       if (!activeTab || activeTab.type !== 'query' || !activeTab.query.trim()) return
@@ -448,7 +451,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                       <Button
                         size="1"
                         variant="solid"
-                        onClick={handleExecuteQuery}
+                        onClick={() => handleExecuteQuery()}
                         disabled={isExecuting || (!activeTab.query && !selectedText.trim())}
                       >
                         {isExecuting ? (
@@ -540,7 +543,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                   </Flex>
 
                   {/* Limit warning */}
-                  {showLimitWarning && activeResult?.success && (
+                  {showLimitWarning && activeResult?.rowCount === DEFAULT_LIMIT && (
                     <Box
                       p="2"
                       style={{
@@ -565,7 +568,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                             onClick={() => {
                               setShowLimitWarning(false)
                               setQueryLimitOverride(true)
-                              handleExecuteQuery()
+                              handleExecuteQuery(true)
                             }}
                           >
                             Run without limit
