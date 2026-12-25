@@ -384,6 +384,10 @@ IMPORTANT RULES:
 
       // Build context-aware input
       const contextInfo = []
+      const connectionInfo = this.databaseManager.getConnectionInfo(connectionId)
+      if (connectionInfo?.type) {
+        contextInfo.push(`Database type: ${connectionInfo.type}`)
+      }
       if (session.state.currentDatabase) {
         contextInfo.push(`Current database: ${session.state.currentDatabase}`)
       }

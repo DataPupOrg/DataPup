@@ -32,7 +32,7 @@ export class AITools {
   ) {
     try {
       return await this.databaseManager.queryTable(connectionId, {
-        database: database ?? '',
+        database,
         table: tableName,
         limit,
         skipTotal: true

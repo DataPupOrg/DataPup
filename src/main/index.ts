@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { SecureStorage, DatabaseConnection } from './secureStorage'
@@ -82,6 +82,10 @@ app.on('window-all-closed', () => {
     app.quit()
   }
 })
+
+function describeAddress({ host, port }: { host: string; port: number }): string {
+  return port ? `${host}:${port}` : host
+}
 
 // IPC handlers for database operations
 ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
@@ -185,7 +189,7 @@ function recordQuery(
   queryHistoryService.addQueryToHistory({
     connectionId,
     connectionType: connectionInfo.type,
-    connectionName: savedConnection?.name || `${connectionInfo.host}:${connectionInfo.port}`,
+    connectionName: savedConnection?.name || describeAddress(connectionInfo),
     query,
     executionTime: Date.now() - startTime,
     rowCount: result.data?.length,
@@ -236,6 +240,19 @@ ipcMain.handle('db:cancelQuery', async (_, connectionId: string, queryId: string
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
+})
+
+ipcMain.handle('db:chooseFile', async (event, extensions: string[]) => {
+  const window = BrowserWindow.fromWebContents(event.sender)
+  const { filePaths } = await dialog.showOpenDialog(window!, {
+    title: 'Choose a database file',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Database files', extensions },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  })
+  return filePaths[0] ?? null
 })
 
 // IPC handlers for connection management

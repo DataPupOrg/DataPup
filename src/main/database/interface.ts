@@ -149,7 +149,7 @@ export interface TableFilter {
 }
 
 export interface TableQueryOptions {
-  database: string
+  database?: string
   table: string
   filters?: TableFilter[]
   orderBy?: Array<{ column: string; direction: 'asc' | 'desc' }>
@@ -262,6 +262,8 @@ export interface QueryPerformanceResult {
 export interface DatabaseExplainConfig {
   postgresql: string
   mysql: string
+  mariadb: string
+  sqlite: string
   clickhouse: string
   default: string
 }

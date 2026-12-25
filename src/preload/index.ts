@@ -40,6 +40,7 @@ const api = {
     ) => ipcRenderer.invoke('db:deleteRow', connectionId, table, primaryKey, database),
     isConnected: (connectionId: string) => ipcRenderer.invoke('db:isConnected', connectionId),
     isReadOnly: (connectionId: string) => ipcRenderer.invoke('db:isReadOnly', connectionId),
+    chooseFile: (extensions: string[]) => ipcRenderer.invoke('db:chooseFile', extensions),
     getSupportedTypes: () => ipcRenderer.invoke('db:getSupportedTypes'),
     getAllConnections: () => ipcRenderer.invoke('db:getAllConnections'),
     supportsTransactions: (connectionId: string) =>
