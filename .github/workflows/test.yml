@@ -1,0 +1,23 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # better-sqlite3 is built for Electron by postinstall, which the tests do not need
+      - run: npm install --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test

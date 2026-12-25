@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { exportToCSV, exportToJSON, exportToSQL } from './exportData'
+import { exportToCSV, exportToJSON, exportToSQL, toCSV } from './exportData'
 
 let downloaded: Blob | undefined
 const link = { href: '', download: '', click: vi.fn() }
@@ -35,6 +35,21 @@ describe('exportToCSV', () => {
   it('does nothing without rows', () => {
     exportToCSV([])
     expect(downloaded).toBeUndefined()
+  })
+})
+
+describe('toCSV', () => {
+  it('quotes carriage returns and header names', () => {
+    expect(toCSV([{ 'count(a, b)': 'l1\rl2' }])).toBe('"count(a, b)"\n"l1\rl2"')
+  })
+
+  it('writes objects and arrays as JSON and dates as ISO strings', () => {
+    const row = { o: { k: 'v' }, list: [1, 2], at: new Date('2024-01-02T03:04:05.000Z') }
+    expect(toCSV([row])).toBe('o,list,at\n"{""k"":""v""}","[1,2]",2024-01-02T03:04:05.000Z')
+  })
+
+  it('keeps zero and false', () => {
+    expect(toCSV([{ a: 0, b: false, c: undefined }])).toBe('a,b,c\n0,false,')
   })
 })
 
