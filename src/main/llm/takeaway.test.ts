@@ -4,7 +4,7 @@ import { describeResult, parseTakeaway } from './takeaway'
 const request = {
   requestId: 'r1',
   sessionId: 's1',
-  provider: 'openai',
+  provider: 'openai' as const,
   model: 'm',
   question: 'How many?',
   sql: 'SELECT 1'

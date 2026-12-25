@@ -11,7 +11,7 @@ import { SecureStorage } from '../secureStorage'
 import { AITools } from './tools'
 import { createChatCallbacks } from './chatCallbacks'
 import { logger } from '../utils/logger'
-import type { AIProvider } from '../../renderer/lib/chat/models'
+import { resolveModel, type AIProvider } from '../../renderer/lib/chat/models'
 import type { ChatEvent } from '../../shared/chatEvents'
 import type { TakeawayRequest, TakeawayResponse } from '../../shared/takeaway'
 import { TAKEAWAY_PROMPT, describeResult, parseTakeaway } from './takeaway'
@@ -103,24 +103,30 @@ export class LangChainAgent {
     this.aiTools = new AITools(databaseManager)
   }
 
-  private async getModel(provider: string = 'openai', modelOverride?: string) {
+  private async getModel(provider: AIProvider = 'openai', wantedModel?: string) {
     const apiKey = await this.secureStorage.get(`ai-api-key-${provider}`)
     if (!apiKey) {
       throw new Error(`No API key found for ${provider}`)
     }
 
+    // Current models reject or ignore a temperature, so none is set
+    const model = resolveModel(provider, wantedModel)
+
     switch (provider) {
       case 'openai':
         return new ChatOpenAI({
           apiKey,
-          modelName: modelOverride || 'gpt-4o-mini',
-          temperature: 0.1
+          model,
+          // Chat Completions only allows tools with reasoning turned off
+          useResponsesApi: true,
+          // Keeps OpenAI from storing responses, so reasoning has to be sent back with each step
+          zdrEnabled: true,
+          modelKwargs: { include: ['reasoning.encrypted_content'] }
         })
       case 'openrouter':
         return new ChatOpenAI({
           apiKey,
-          modelName: modelOverride || 'openai/gpt-3.5-turbo',
-          temperature: 0.1,
+          model,
           configuration: {
             baseURL: 'https://openrouter.ai/api/v1',
             defaultHeaders: {
@@ -131,16 +137,12 @@ export class LangChainAgent {
       case 'claude':
         return new ChatAnthropic({
           apiKey,
-          model: modelOverride || 'claude-sonnet-4-6',
-          temperature: 0.1,
-          maxTokens: 4096
+          model,
+          // Thinking counts towards the limit
+          maxTokens: 16000
         })
       case 'gemini':
-        return new ChatGoogleGenerativeAI({
-          apiKey,
-          model: modelOverride || 'gemini-2.0-flash',
-          temperature: 0.1
-        })
+        return new ChatGoogleGenerativeAI({ apiKey, model })
       default:
         throw new Error(`Unsupported provider: ${provider}`)
     }

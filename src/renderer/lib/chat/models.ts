@@ -19,26 +19,27 @@ export const aiProviderCatalog: AIProviderCatalog[] = [
     id: 'openai',
     label: 'OpenAI',
     models: [
-      { id: 'gpt-4o-mini', label: 'GPT-4o mini', default: true },
-      { id: 'gpt-4o', label: 'GPT-4o' },
-      { id: 'o4-mini', label: 'o4-mini (reasoning)' }
+      { id: 'gpt-6-luna', label: 'GPT-6 Luna', default: true },
+      { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
+      { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }
     ]
   },
   {
     id: 'claude',
     label: 'Claude',
     models: [
-      { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', default: true },
-      { id: 'claude-opus-4-6', label: 'Claude Opus 4.6' },
-      { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' }
+      { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', default: true },
+      { id: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
+      { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }
     ]
   },
   {
     id: 'gemini',
     label: 'Gemini',
     models: [
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash', default: true },
-      { id: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro' }
+      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', default: true },
+      { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' }
     ]
   },
   {
@@ -46,165 +47,55 @@ export const aiProviderCatalog: AIProviderCatalog[] = [
     label: 'OpenRouter',
     models: [
       {
-        id: 'openai/gpt-4o',
-        label: 'OpenAI: GPT-4o',
-        contextLength: 128000,
+        id: 'openai/gpt-6-luna',
+        label: 'OpenAI: GPT-6 Luna',
+        contextLength: 1050000,
         default: true
       },
       {
-        id: 'openai/gpt-4o-mini',
-        label: 'OpenAI: GPT-4o-mini',
-        contextLength: 128000
+        id: 'openai/gpt-6.2-sol',
+        label: 'OpenAI: GPT-6.2 Sol',
+        contextLength: 1050000
       },
       {
-        id: 'openai/gpt-3.5-turbo',
-        label: 'OpenAI: GPT-3.5 Turbo',
-        contextLength: 16385
-      },
-      {
-        id: 'openai/o1-mini',
-        label: 'OpenAI: o1-mini',
-        contextLength: 128000
-      },
-      {
-        id: 'openai/o3-mini',
-        label: 'OpenAI: o3 Mini',
-        contextLength: 200000
-      },
-      {
-        id: 'anthropic/claude-3.5-sonnet',
-        label: 'Anthropic: Claude 3.5 Sonnet',
-        contextLength: 200000
-      },
-      {
-        id: 'anthropic/claude-3-haiku',
-        label: 'Anthropic: Claude 3 Haiku',
-        contextLength: 200000
-      },
-      {
-        id: 'anthropic/claude-opus-4',
-        label: 'Anthropic: Claude Opus 4',
-        contextLength: 200000
-      },
-      {
-        id: 'anthropic/claude-sonnet-4',
-        label: 'Anthropic: Claude Sonnet 4',
+        id: 'anthropic/claude-sonnet-5.6',
+        label: 'Anthropic: Claude Sonnet 5.6',
         contextLength: 1000000
       },
       {
-        id: 'google/gemini-2.5-flash',
-        label: 'Google: Gemini 2.5 Flash',
+        id: 'anthropic/claude-opus-5.6',
+        label: 'Anthropic: Claude Opus 5.6',
+        contextLength: 1000000
+      },
+      {
+        id: 'anthropic/claude-haiku-5.5',
+        label: 'Anthropic: Claude Haiku 5.5',
+        contextLength: 1000000
+      },
+      {
+        id: 'google/gemini-3.8-flash',
+        label: 'Google: Gemini 3.8 Flash',
         contextLength: 1048576
       },
       {
-        id: 'google/gemini-2.5-pro',
-        label: 'Google: Gemini 2.5 Pro',
+        id: 'meta/muse-ember-1.1',
+        label: 'Meta: Muse Ember 1.1',
         contextLength: 1048576
       },
       {
-        id: 'google/gemini-pro-1.5',
-        label: 'Google: Gemini 1.5 Pro',
-        contextLength: 2000000
+        id: 'mistralai/mistral-5-flash',
+        label: 'Mistral: Mistral 5 Flash',
+        contextLength: 1048576
       },
       {
-        id: 'meta-llama/llama-3.1-405b-instruct',
-        label: 'Meta: Llama 3.1 405B Instruct',
-        contextLength: 32768
+        id: 'qwen/qwen4-max',
+        label: 'Qwen: Qwen4 Max',
+        contextLength: 1000000
       },
       {
-        id: 'meta-llama/llama-3.1-70b-instruct',
-        label: 'Meta: Llama 3.1 70B Instruct',
-        contextLength: 131072
-      },
-      {
-        id: 'meta-llama/llama-3.1-8b-instruct',
-        label: 'Meta: Llama 3.1 8B Instruct',
-        contextLength: 131072
-      },
-      {
-        id: 'meta-llama/llama-3.3-70b-instruct',
-        label: 'Meta: Llama 3.3 70B Instruct',
-        contextLength: 131072
-      },
-      {
-        id: 'mistralai/mistral-large-2411',
-        label: 'Mistral Large 2411',
-        contextLength: 131072
-      },
-      {
-        id: 'mistralai/mistral-medium-3',
-        label: 'Mistral: Mistral Medium 3',
-        contextLength: 131072
-      },
-      {
-        id: 'mistralai/mistral-nemo',
-        label: 'Mistral: Mistral Nemo',
-        contextLength: 131072
-      },
-      {
-        id: 'mistralai/mistral-7b-instruct',
-        label: 'Mistral: Mistral 7B Instruct',
-        contextLength: 32768
-      },
-      {
-        id: 'qwen/qwen2.5-72b-instruct',
-        label: 'Qwen2.5 72B Instruct',
-        contextLength: 32768
-      },
-      {
-        id: 'qwen/qwen3-max',
-        label: 'Qwen: Qwen3 Max',
-        contextLength: 256000
-      },
-      {
-        id: 'qwen/qwq-32b',
-        label: 'Qwen: QwQ 32B',
-        contextLength: 32768
-      },
-      {
-        id: 'qwen/qwen-plus',
-        label: 'Qwen: Qwen-Plus',
-        contextLength: 131072
-      },
-      {
-        id: 'deepseek/deepseek-chat-v3.1',
-        label: 'DeepSeek: DeepSeek V3.1',
-        contextLength: 163840
-      },
-      {
-        id: 'deepseek/deepseek-r1',
-        label: 'DeepSeek: R1',
-        contextLength: 163840
-      },
-      {
-        id: 'mistralai/codestral-2501',
-        label: 'Mistral: Codestral 2501',
-        contextLength: 262144
-      },
-      {
-        id: 'qwen/qwen-2.5-coder-32b-instruct',
-        label: 'Qwen2.5 Coder 32B Instruct',
-        contextLength: 32768
-      },
-      {
-        id: 'cohere/command-r-plus',
-        label: 'Cohere: Command R+',
-        contextLength: 128000
-      },
-      {
-        id: 'cohere/command-r',
-        label: 'Cohere: Command R',
-        contextLength: 128000
-      },
-      {
-        id: 'nousresearch/hermes-3-llama-3.1-70b',
-        label: 'Nous: Hermes 3 70B Instruct',
-        contextLength: 131072
-      },
-      {
-        id: 'microsoft/phi-3-mini-128k-instruct',
-        label: 'Microsoft: Phi-3 Mini 128K Instruct',
-        contextLength: 128000
+        id: 'deepseek/deepseek-v4.1-flash-1214',
+        label: 'DeepSeek: DeepSeek V4.1 Flash',
+        contextLength: 1048576
       }
     ]
   }

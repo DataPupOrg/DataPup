@@ -3,6 +3,7 @@ import { AIMessage, AIMessageChunk, type BaseMessage } from '@langchain/core/mes
 import { ChatGenerationChunk } from '@langchain/core/outputs'
 import { FakeStreamingChatModel } from '@langchain/core/utils/testing'
 import type { ChatEvent } from '../../shared/chatEvents'
+import type { TakeawayRequest } from '../../shared/takeaway'
 import { DatabaseManager } from '../database/manager'
 import { SecureStorage } from '../secureStorage'
 import { LangChainAgent } from './langchainAgent'
@@ -111,7 +112,7 @@ describe('processQuery', () => {
 })
 
 describe('row sharing', () => {
-  const result = {
+  const result: TakeawayRequest = {
     requestId: 'r2',
     sessionId: 's1',
     provider: 'openai',

@@ -164,6 +164,8 @@ export function ChatProvider({
   }
 
   const setModel = (next: string) => {
+    // The main process keeps the old model for as long as a session lives.
+    sessionId.current = crypto.randomUUID()
     setModelState(next)
     localStorage.setItem(MODEL_KEY, next)
   }
