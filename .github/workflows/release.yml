@@ -42,7 +42,14 @@ jobs:
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict dist/mac*/DataPup.app
       - name: Test the packaged app
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:packaged
+        if: runner.os != 'Linux'
+        run: npm run test:packaged
+      - name: Install the package and test it
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/DataPup-*.deb
+          DATAPUP_APP=/opt/DataPup/data-pup xvfb-run -a npm run test:packaged
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}

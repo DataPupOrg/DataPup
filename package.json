@@ -32,6 +32,7 @@
   "author": "",
   "license": "MIT",
   "description": "A modern, AI-assisted, cross-platform database client",
+  "homepage": "https://datapuporg.github.io",
   "build": {
     "appId": "com.datapup.app",
     "productName": "DataPup",
@@ -86,7 +87,10 @@
       "installerHeader": "build/installer/header.bmp"
     },
     "linux": {
-      "target": "AppImage",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "icon": "build/icons/icon.png",
       "category": "Development",
       "syncDesktopName": true,
@@ -95,7 +99,8 @@
           "from": "build/icons/icon.png",
           "to": "icon.png"
         }
-      ]
+      ],
+      "maintainer": "DataPup <security@datapup.dev>"
     }
   },
   "devDependencies": {

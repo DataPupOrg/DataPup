@@ -19,7 +19,11 @@ const PASSWORD = 'correct horse: ✓'
 let folder: string
 let app: ElectronApplication | undefined
 
+// An installed app to test instead of the one in dist
+const INSTALLED_APP = process.env.DATAPUP_APP
+
 function findApp(): string {
+  if (INSTALLED_APP) return INSTALLED_APP
   const paths = (APP_PATHS[process.platform] ?? []).map((path) =>
     resolve(__dirname, '../dist', path)
   )
@@ -30,8 +34,8 @@ function findApp(): string {
 
 async function start(userData: string): Promise<Page> {
   const args = [`--user-data-dir=${userData}`]
-  // The unpacked Linux build has no root-owned sandbox helper.
-  if (process.platform === 'linux') args.push('--no-sandbox')
+  // Ubuntu only lets installed apps use the sandbox.
+  if (process.platform === 'linux' && !INSTALLED_APP) args.push('--no-sandbox')
   app = await _electron.launch({ executablePath: findApp(), args })
   return app.firstWindow()
 }
