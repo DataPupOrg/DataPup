@@ -4,7 +4,8 @@ import { useChatContext } from '../../contexts/ChatContext'
 import { aiProviderCatalog, findProvider, type AIProvider } from '../../lib/chat/models'
 
 export function ApiKeySetup() {
-  const { provider, setProvider, saveApiKey, keyStatus, setIsEditingKey } = useChatContext()
+  const { provider, setProvider, isProviderLocked, saveApiKey, keyStatus, setIsEditingKey } =
+    useChatContext()
   const [key, setKey] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const [hasFailed, setHasFailed] = useState(false)
@@ -35,7 +36,7 @@ export function ApiKeySetup() {
         <Select.Root
           value={provider}
           onValueChange={(value) => setProvider(value as AIProvider)}
-          disabled={isSaving}
+          disabled={isSaving || isProviderLocked}
         >
           <Select.Trigger id="chat-provider" />
           <Select.Content>
