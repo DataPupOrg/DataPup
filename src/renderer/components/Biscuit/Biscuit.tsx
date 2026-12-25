@@ -1,8 +1,12 @@
+import './Biscuit.css'
+
 export type BiscuitMood = 'idle' | 'look' | 'fetch' | 'happy' | 'puzzled'
 
 interface BiscuitProps {
   mood?: BiscuitMood
   size?: number
+  /** Shows the front paws, for sitting behind an edge. */
+  hasPaws?: boolean
 }
 
 const FUR = '#e2a663'
@@ -71,11 +75,18 @@ function Mouth({ mood }: { mood: BiscuitMood }) {
 }
 
 /** DataPup's mascot. The bandana takes the accent color of the theme. */
-export function Biscuit({ mood = 'idle', size = 40 }: BiscuitProps) {
+export function Biscuit({ mood = 'idle', size = 40, hasPaws = false }: BiscuitProps) {
   const alert = mood === 'look' || mood === 'puzzled'
 
   return (
-    <svg viewBox="0 0 120 120" width={size} height={size} aria-hidden="true" data-mood={mood}>
+    <svg
+      viewBox="0 0 120 120"
+      width={size}
+      height={size}
+      className="biscuit"
+      aria-hidden="true"
+      data-mood={mood}
+    >
       <g transform={mood === 'puzzled' ? 'rotate(-9 60 100)' : undefined}>
         <path d="M22 118C24 96 40 88 60 88C80 88 96 96 98 118Z" fill={CHEST} />
         <path
@@ -95,7 +106,7 @@ export function Biscuit({ mood = 'idle', size = 40 }: BiscuitProps) {
         <Mouth mood={mood} />
         {mood === 'puzzled' && (
           <path
-            d="M34 38L46 41M74 35L86 32"
+            d="M34 41L46 37M74 30L86 33"
             fill="none"
             stroke="#8a4f22"
             strokeWidth="3.5"
@@ -103,6 +114,13 @@ export function Biscuit({ mood = 'idle', size = 40 }: BiscuitProps) {
           />
         )}
       </g>
+      {hasPaws && (
+        <g fill={CREAM} stroke="#c98a4b" strokeWidth="2" strokeLinecap="round">
+          <rect x="16" y="98" width="28" height="21" rx="10.5" />
+          <rect x="76" y="98" width="28" height="21" rx="10.5" />
+          <path d="M26 112V117M34 112V117M86 112V117M94 112V117" />
+        </g>
+      )}
     </svg>
   )
 }

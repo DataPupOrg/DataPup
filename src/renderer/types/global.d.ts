@@ -1,3 +1,4 @@
+import type { TakeawayRequest, TakeawayResponse } from '../../shared/takeaway'
 import type { AIProvider } from '../lib/chat/models'
 import type { QueryExecutionResult, TableFilter } from './tabs'
 
@@ -140,12 +141,14 @@ declare global {
           provider?: AIProvider
           sessionId?: string
           model?: string
+          shareRows?: boolean
         }) => Promise<{
           success: boolean
           message?: string
           error?: string
           cancelled?: boolean
         }>
+        explainResult: (request: TakeawayRequest) => Promise<TakeawayResponse>
         cancel: (requestId: string) => Promise<boolean>
       }
       on: (channel: string, callback: (event: any, ...args: any[]) => void) => () => void

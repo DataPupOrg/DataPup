@@ -43,7 +43,7 @@ export function ConnectionFields({
             onChange={(e) => onChange({ database: e.target.value })}
             placeholder={`/path/to/database.${fileExtensions[0]}`}
           />
-          <Button variant="outline" onClick={chooseFile}>
+          <Button type="button" variant="outline" onClick={chooseFile}>
             Browse
           </Button>
         </Flex>
@@ -59,24 +59,25 @@ export function ConnectionFields({
 
   return (
     <>
-      <Flex direction="column" gap="1">
-        <Label htmlFor="host">Host</Label>
-        <TextField.Root
-          id="host"
-          value={values.host}
-          onChange={(e) => onChange({ host: e.target.value })}
-          placeholder="localhost"
-        />
-      </Flex>
-
-      <Flex direction="column" gap="1">
-        <Label htmlFor="port">Port</Label>
-        <TextField.Root
-          id="port"
-          value={values.port}
-          onChange={(e) => onChange({ port: e.target.value })}
-          placeholder={defaults.port}
-        />
+      <Flex gap="3">
+        <Flex direction="column" gap="1" flexGrow="3" flexBasis="0">
+          <Label htmlFor="host">Host</Label>
+          <TextField.Root
+            id="host"
+            value={values.host}
+            onChange={(e) => onChange({ host: e.target.value })}
+            placeholder="localhost"
+          />
+        </Flex>
+        <Flex direction="column" gap="1" flexGrow="1" flexBasis="0">
+          <Label htmlFor="port">Port</Label>
+          <TextField.Root
+            id="port"
+            value={values.port}
+            onChange={(e) => onChange({ port: e.target.value })}
+            placeholder={defaults.port}
+          />
+        </Flex>
       </Flex>
 
       <Flex direction="column" gap="1">
@@ -89,25 +90,26 @@ export function ConnectionFields({
         />
       </Flex>
 
-      <Flex direction="column" gap="1">
-        <Label htmlFor="username">Username</Label>
-        <TextField.Root
-          id="username"
-          value={values.username}
-          onChange={(e) => onChange({ username: e.target.value })}
-          placeholder="username"
-        />
-      </Flex>
-
-      <Flex direction="column" gap="1">
-        <Label htmlFor="password">Password</Label>
-        <TextField.Root
-          id="password"
-          type="password"
-          value={values.password}
-          onChange={(e) => onChange({ password: e.target.value })}
-          placeholder={passwordPlaceholder}
-        />
+      <Flex gap="3">
+        <Flex direction="column" gap="1" flexGrow="1" flexBasis="0">
+          <Label htmlFor="username">Username</Label>
+          <TextField.Root
+            id="username"
+            value={values.username}
+            onChange={(e) => onChange({ username: e.target.value })}
+            placeholder="username"
+          />
+        </Flex>
+        <Flex direction="column" gap="1" flexGrow="1" flexBasis="0">
+          <Label htmlFor="password">Password</Label>
+          <TextField.Root
+            id="password"
+            type="password"
+            value={values.password}
+            onChange={(e) => onChange({ password: e.target.value })}
+            placeholder={passwordPlaceholder}
+          />
+        </Flex>
       </Flex>
 
       {secure && (

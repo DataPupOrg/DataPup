@@ -9,16 +9,28 @@ import React, {
 } from 'react'
 import { findProvider, resolveModel, type AIProvider } from '../lib/chat/models'
 import { turnsReducer, type ChatTurn } from '../lib/chat/turns'
+import type { TakeawayResponse } from '../../shared/takeaway'
 import type { QueryExecutionResult } from '../types/tabs'
 
 const PROVIDER_KEY = 'datapup-ai-provider'
 const MODEL_KEY = 'datapup-ai-model'
+const SHARE_ROWS_KEY = 'datapup-share-rows'
+
+const TAKEAWAY_ROWS = 20
+
+export interface Takeaway {
+  status: 'working' | 'done' | 'failed'
+  text?: string
+  followUps?: string[]
+  error?: string
+}
 
 export interface QueryRun {
   status: 'running' | 'done' | 'failed'
   rowCount?: number
   executionTime?: number
   error?: string
+  takeaway?: Takeaway
 }
 
 interface ChatContextType {
@@ -30,6 +42,9 @@ interface ChatContextType {
   model: string
   keyStatus: 'checking' | 'missing' | 'ready'
   isEditingKey: boolean
+  /** Whether the model may read rows from the database. */
+  shareRows: boolean
+  setShareRows: (share: boolean) => void
   setProvider: (provider: AIProvider) => void
   setModel: (model: string) => void
   setIsEditingKey: (editing: boolean) => void
@@ -72,6 +87,13 @@ export function ChatProvider({ children, connectionId, onRunQuery }: ChatProvide
   )
   const [keyStatus, setKeyStatus] = useState<ChatContextType['keyStatus']>('checking')
   const [isEditingKey, setIsEditingKey] = useState(false)
+  const [shareRows, setShareRowsState] = useState(
+    () => localStorage.getItem(SHARE_ROWS_KEY) === 'true'
+  )
+  const shareRowsRef = useRef(shareRows)
+  /** Takeaways being written: request id by block id. */
+  const takeawayRequests = useRef(new Map<string, string>())
+  const chatCount = useRef(0)
   const sessionId = useRef(crypto.randomUUID())
   const activeRequest = useRef<string | null>(null)
 
@@ -99,7 +121,33 @@ export function ChatProvider({ children, connectionId, onRunQuery }: ChatProvide
     void window.api.ai.cancel(id)
   }, [])
 
-  useEffect(() => cancelActive, [cancelActive])
+  const cancelTakeaway = useCallback((blockId: string) => {
+    const id = takeawayRequests.current.get(blockId)
+    if (!id) return
+    takeawayRequests.current.delete(blockId)
+    setRuns((prev) => ({ ...prev, [blockId]: { ...prev[blockId], takeaway: undefined } }))
+    void window.api.ai.cancel(id)
+  }, [])
+
+  const cancelTakeaways = useCallback(
+    () => [...takeawayRequests.current.keys()].forEach(cancelTakeaway),
+    [cancelTakeaway]
+  )
+
+  useEffect(
+    () => () => {
+      cancelActive()
+      cancelTakeaways()
+    },
+    [cancelActive, cancelTakeaways]
+  )
+
+  const setShareRows = (share: boolean) => {
+    if (!share) cancelTakeaways()
+    shareRowsRef.current = share
+    setShareRowsState(share)
+    localStorage.setItem(SHARE_ROWS_KEY, String(share))
+  }
 
   const setModel = (next: string) => {
     setModelState(next)
@@ -139,7 +187,8 @@ export function ChatProvider({ children, connectionId, onRunQuery }: ChatProvide
         connectionId,
         provider,
         sessionId: sessionId.current,
-        model
+        model,
+        shareRows
       })
       if (result.success) {
         dispatch({ type: 'finish', id, text: result.message ?? '' })
@@ -161,25 +210,79 @@ export function ChatProvider({ children, connectionId, onRunQuery }: ChatProvide
 
   const newChat = () => {
     cancelActive()
+    cancelTakeaways()
+    chatCount.current += 1
     sessionId.current = crypto.randomUUID()
     setRuns({})
     dispatch({ type: 'clear' })
   }
 
+  const updateRun = (blockId: string, changes: Partial<QueryRun>) =>
+    setRuns((prev) =>
+      prev[blockId] ? { ...prev, [blockId]: { ...prev[blockId], ...changes } } : prev
+    )
+
+  const explainRun = async (
+    blockId: string,
+    question: string,
+    sql: string,
+    result: QueryExecutionResult
+  ) => {
+    const requestId = crypto.randomUUID()
+    takeawayRequests.current.set(blockId, requestId)
+    updateRun(blockId, { takeaway: { status: 'working' } })
+
+    let reply: TakeawayResponse
+    try {
+      reply = await window.api.ai.explainResult({
+        requestId,
+        sessionId: sessionId.current,
+        provider,
+        model,
+        question,
+        sql,
+        rows: result.data?.slice(0, TAKEAWAY_ROWS) ?? [],
+        rowCount: result.rowCount ?? 0
+      })
+    } catch (error) {
+      reply = { success: false, error: errorText(error) }
+    }
+
+    // A newer run, a new chat or turning sharing off replaces this request
+    if (takeawayRequests.current.get(blockId) !== requestId) return
+    takeawayRequests.current.delete(blockId)
+    updateRun(blockId, {
+      takeaway: reply.success
+        ? { status: 'done', text: reply.text, followUps: reply.followUps }
+        : { status: 'failed', error: reply.error }
+    })
+  }
+
   const runQuery = async (blockId: string, sql: string, title: string) => {
     if (runs[blockId]?.status === 'running') return
-    const setRun = (run: QueryRun) => setRuns((prev) => ({ ...prev, [blockId]: run }))
+    const chat = chatCount.current
 
-    setRun({ status: 'running' })
+    cancelTakeaway(blockId)
+    setRuns((prev) => ({ ...prev, [blockId]: { status: 'running' } }))
+    let result: QueryExecutionResult
     try {
-      const result = await onRunQuery(blockId, sql, title)
-      setRun(
-        result.success
-          ? { status: 'done', rowCount: result.rowCount, executionTime: result.executionTime }
-          : { status: 'failed', error: result.error || result.message }
-      )
+      result = await onRunQuery(blockId, sql, title)
     } catch (error) {
-      setRun({ status: 'failed', error: errorText(error) })
+      result = { success: false, message: errorText(error) }
+    }
+    if (chat !== chatCount.current) return
+
+    if (!result.success) {
+      updateRun(blockId, { status: 'failed', error: result.error || result.message })
+      return
+    }
+    updateRun(blockId, {
+      status: 'done',
+      rowCount: result.rowCount,
+      executionTime: result.executionTime
+    })
+    if (shareRowsRef.current && result.data?.length) {
+      void explainRun(blockId, title, sql, result)
     }
   }
 
@@ -191,6 +294,8 @@ export function ChatProvider({ children, connectionId, onRunQuery }: ChatProvide
     model,
     keyStatus,
     isEditingKey,
+    shareRows,
+    setShareRows,
     setProvider,
     setModel,
     setIsEditingKey,

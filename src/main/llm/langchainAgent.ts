@@ -13,6 +13,8 @@ import { createChatCallbacks } from './chatCallbacks'
 import { logger } from '../utils/logger'
 import type { AIProvider } from '../../renderer/lib/chat/models'
 import type { ChatEvent } from '../../shared/chatEvents'
+import type { TakeawayRequest, TakeawayResponse } from '../../shared/takeaway'
+import { TAKEAWAY_PROMPT, describeResult, parseTakeaway } from './takeaway'
 
 interface AgentRequest {
   requestId: string
@@ -22,6 +24,8 @@ interface AgentRequest {
   provider?: AIProvider
   model?: string
   sessionId?: string // For maintaining conversation context
+  /** Lets the model read rows. Without it, the model only sees names and types. */
+  shareRows?: boolean
 }
 
 interface AgentResponse {
@@ -39,6 +43,7 @@ interface AgentState {
 }
 
 interface AgentSession {
+  sharesRows: boolean
   agent: AgentExecutor
   memory: BufferMemory
   state: AgentState
@@ -65,8 +70,25 @@ How you work:
 2. Reuse what you already learned in this conversation instead of calling a tool again.
 3. If a table is not in the current database, look in the others.
 4. Put SQL in a \`\`\`sql block, one complete query per block.
-5. You cannot run queries or see their results. The person runs them with the Run button, so never say that a query ran or what it returned.
+5. You cannot run queries. The person runs them with the Run button, so never say that a query ran or what it returned unless its result is in this conversation.
 6. Before a query that changes or deletes data, say plainly what it will change.`
+
+const NO_ROWS_PROMPT = `
+
+Row sharing is off, so you see table and column names but no values. When you need to know what the values look like, say so and mention the switch under the message box.`
+
+const systemPrompt = (shareRows: boolean) =>
+  shareRows ? SYSTEM_PROMPT : SYSTEM_PROMPT + NO_ROWS_PROMPT
+
+/** The text of a model reply, which is a string or a list of content parts. */
+function replyText(content: unknown): string {
+  if (typeof content === 'string') return content
+  const parts = Array.isArray(content) ? content : [content]
+  return parts
+    .filter((part) => typeof part?.text === 'string')
+    .map((part) => part.text)
+    .join('\n')
+}
 
 export class LangChainAgent {
   private databaseManager: DatabaseManager
@@ -124,7 +146,7 @@ export class LangChainAgent {
     }
   }
 
-  private createTools(connectionId: string, state: AgentState) {
+  private createTools(connectionId: string, state: AgentState, shareRows: boolean) {
     const tools = [
       new DynamicStructuredTool({
         name: 'listDatabases',
@@ -261,7 +283,47 @@ export class LangChainAgent {
       })
     ]
 
-    return tools
+    return shareRows ? tools : tools.filter((tool) => tool.name !== 'getSampleRows')
+  }
+
+  /** Builds the agent. Memory and state carry over from an earlier session when given. */
+  private async createSession(
+    { connectionId, database, provider, model, shareRows = false }: AgentRequest,
+    earlier?: AgentSession
+  ): Promise<AgentSession> {
+    const state: AgentState = earlier?.state ?? {
+      currentDatabase: database,
+      availableDatabases: [],
+      exploredTables: new Set(),
+      toolResultsCache: new Map()
+    }
+    const memory =
+      earlier?.memory ??
+      new BufferMemory({
+        memoryKey: 'chat_history',
+        inputKey: 'input',
+        outputKey: 'output',
+        returnMessages: true,
+        aiPrefix: 'Assistant',
+        humanPrefix: 'Human'
+      })
+    const tools = this.createTools(connectionId, state, shareRows)
+
+    const prompt = ChatPromptTemplate.fromMessages([
+      ['system', systemPrompt(shareRows)],
+      new MessagesPlaceholder('chat_history'),
+      ['human', '{input}'],
+      ['placeholder', '{agent_scratchpad}']
+    ])
+
+    const agent = new AgentExecutor({
+      agent: createToolCallingAgent({ llm: await this.getModel(provider, model), tools, prompt }),
+      tools,
+      memory,
+      maxIterations: 15,
+      handleParsingErrors: true
+    })
+    return { agent, memory, state, sharesRows: shareRows }
   }
 
   cancel(requestId: string): boolean {
@@ -283,7 +345,15 @@ export class LangChainAgent {
     }
 
     try {
-      const { connectionId, query, database, provider = 'openai', sessionId, model } = request
+      const {
+        connectionId,
+        query,
+        database,
+        provider = 'openai',
+        sessionId,
+        model,
+        shareRows = false
+      } = request
 
       // Check if connection is active
       if (!this.databaseManager.isConnected(connectionId)) {
@@ -293,58 +363,19 @@ export class LangChainAgent {
         }
       }
 
-      // Get or create session
       const sessionKey = sessionId || `${provider}-${connectionId}-default`
       let session = this.sessions.get(sessionKey)
 
-      if (!session) {
-        // Create new session with state
-        const state: AgentState = {
-          currentDatabase: database,
-          availableDatabases: [],
-          exploredTables: new Set(),
-          toolResultsCache: new Map()
-        }
+      // Rows the model has seen stay in its memory, so forget them when sharing is turned off
+      if (session?.sharesRows && !shareRows) session = undefined
+      const isNewSession = !session
 
-        const modelInstance = await this.getModel(provider, model)
-        const tools = this.createTools(connectionId, state)
-
-        // Create memory with chat history
-        // For Claude, we need to be careful about message formatting
-        const memory = new BufferMemory({
-          memoryKey: 'chat_history',
-          inputKey: 'input',
-          outputKey: 'output',
-          returnMessages: true,
-          // Add AI prefix to help with formatting
-          aiPrefix: 'Assistant',
-          humanPrefix: 'Human'
-        })
-
-        const prompt = ChatPromptTemplate.fromMessages([
-          ['system', SYSTEM_PROMPT],
-          new MessagesPlaceholder('chat_history'),
-          ['human', '{input}'],
-          ['placeholder', '{agent_scratchpad}']
-        ])
-
-        const agentModel = createToolCallingAgent({
-          llm: modelInstance,
-          tools,
-          prompt
-        })
-
-        const agent = new AgentExecutor({
-          agent: agentModel,
-          tools,
-          memory,
-          maxIterations: 15,
-          handleParsingErrors: true
-        })
-
-        session = { agent, memory, state }
+      if (!session || session.sharesRows !== shareRows) {
+        session = await this.createSession(request, session)
         this.sessions.set(sessionKey, session)
+      }
 
+      if (isNewSession) {
         // Auto-discover available databases when session starts
         try {
           const databasesResult = await this.aiTools.listDatabases(connectionId)
@@ -411,10 +442,10 @@ export class LangChainAgent {
 
           // Create a new agent without memory for this request
           const modelWithoutMemory = await this.getModel(provider, model)
-          const toolsWithoutMemory = this.createTools(connectionId, session.state)
+          const toolsWithoutMemory = this.createTools(connectionId, session.state, shareRows)
 
           const promptWithoutMemory = ChatPromptTemplate.fromMessages([
-            ['system', SYSTEM_PROMPT],
+            ['system', systemPrompt(shareRows)],
             ['human', '{input}'],
             ['placeholder', '{agent_scratchpad}']
           ])
@@ -443,22 +474,7 @@ export class LangChainAgent {
 
       logger.debug('Agent result:', result)
 
-      // Parse the output - it can be a string or array of message objects
-      let outputText = ''
-
-      if (typeof result.output === 'string') {
-        outputText = result.output
-      } else if (Array.isArray(result.output)) {
-        // Handle array of message objects
-        outputText = result.output
-          .filter((msg: any) => msg.type === 'text')
-          .map((msg: any) => msg.text)
-          .join('\n')
-      } else if (result.output && typeof result.output === 'object' && 'text' in result.output) {
-        outputText = result.output.text
-      }
-
-      return { success: true, message: outputText }
+      return { success: true, message: replyText(result.output) }
     } catch (error) {
       if (signal.aborted) return { success: false, cancelled: true }
       logger.error('Error processing query:', error)
@@ -468,6 +484,48 @@ export class LangChainAgent {
       }
     } finally {
       this.running.delete(request.requestId)
+    }
+  }
+  /** Says what a query result shows. Only called when the person shares rows. */
+  async explainResult(request: TakeawayRequest): Promise<TakeawayResponse> {
+    const { requestId, sessionId, provider, model } = request
+    const controller = new AbortController()
+    const { signal } = controller
+    this.running.set(requestId, controller)
+
+    try {
+      const llm = await this.getModel(provider, model)
+      const input = describeResult(request)
+      const reply = await untilAborted(
+        llm.invoke(
+          [
+            ['system', TAKEAWAY_PROMPT],
+            ['human', input]
+          ],
+          { signal }
+        ),
+        signal
+      )
+      const takeaway = parseTakeaway(replyText(reply.content))
+
+      // Lets the next question refer to this result
+      const session = this.sessions.get(sessionId)
+      if (session?.sharesRows) {
+        await session.memory.saveContext(
+          { input: `I ran a query.\n${input}` },
+          { output: takeaway.text }
+        )
+      }
+      return { success: true, ...takeaway }
+    } catch (error) {
+      if (signal.aborted) return { success: false, cancelled: true }
+      logger.error('Error explaining a result:', error)
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error occurred'
+      }
+    } finally {
+      this.running.delete(requestId)
     }
   }
 }

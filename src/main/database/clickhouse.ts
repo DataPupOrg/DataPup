@@ -1,4 +1,5 @@
 import { BaseDatabaseManager } from './base'
+import { errorMessage } from './errors'
 import {
   DatabaseConfig,
   ConnectionResult,
@@ -103,7 +104,7 @@ class ClickHouseManager extends BaseDatabaseManager {
       return {
         success: false,
         message: 'Failed to connect to ClickHouse',
-        error: error instanceof Error ? error.message : 'Unknown error'
+        error: errorMessage(error)
       }
     }
   }

@@ -131,6 +131,7 @@ This implementation provides:
 - The window only shows the app. Web links open in the default browser and other link types are ignored.
 - A content security policy blocks remote scripts and images. The SQL editor is bundled with the app.
 - Read-only connections are enforced by the database server as well as by the app.
+- The AI provider sees table and column names. It only gets rows when row sharing is on, which is off by default: sample rows it asks for, and the first 20 rows of a query you run from the chat.
 - The AI assistant can list and describe tables, sample rows and explain queries. Explaining a `SELECT` on PostgreSQL runs it in a read-only transaction. The user starts every other generated query.
 
 ### 11. Reporting Security Issues
