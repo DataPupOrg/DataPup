@@ -4,6 +4,10 @@ import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs'
 import { createHash } from 'crypto'
 import { createPasswordCipher } from './passwordCipher'
 
+// The legacy key used to include the app version. Every release so far reported
+// 1.0.0, so the value is pinned to keep saved secrets readable after an upgrade.
+const LEGACY_KEY_VERSION = '1.0.0'
+
 interface DatabaseConnection {
   id: string
   name: string
@@ -55,10 +59,10 @@ class SecureStorage {
     // Use a combination of machine-specific identifiers
     const machineId = app.getPath('userData')
     const appName = app.getName()
-    const version = app.getVersion()
 
-    // Create a deterministic but unique key for this machine/app combination
-    return createHash('sha256').update(`${machineId}-${appName}-${version}`).digest('hex')
+    return createHash('sha256')
+      .update(`${machineId}-${appName}-${LEGACY_KEY_VERSION}`)
+      .digest('hex')
   }
 
   private encrypt(text: string): string {
@@ -96,13 +100,10 @@ class SecureStorage {
         this.saveConnections(migrated)
       }
 
-      const genericPath = this.getGenericStoragePath()
-      if (existsSync(genericPath)) {
-        const stored: Record<string, string> = JSON.parse(readFileSync(genericPath, 'utf8'))
-        const entries = Object.entries(stored).map(([key, value]) => [key, reencrypt(value)])
-        if (entries.some(([key, value]) => value !== stored[key])) {
-          writeFileSync(genericPath, JSON.stringify(Object.fromEntries(entries), null, 2), 'utf8')
-        }
+      const stored = this.loadGenericStorage()
+      const entries = Object.entries(stored).map(([key, value]) => [key, reencrypt(value)])
+      if (entries.some(([key, value]) => value !== stored[key])) {
+        this.saveGenericStorage(Object.fromEntries(entries))
       }
     } catch (error) {
       console.error('Error migrating stored secrets:', error)
@@ -247,34 +248,16 @@ class SecureStorage {
   private loadGenericStorage(): Record<string, string> {
     try {
       const path = this.getGenericStoragePath()
-      if (!existsSync(path)) {
-        return {}
-      }
-      const data = readFileSync(path, 'utf8')
-      const encryptedData = JSON.parse(data)
-      const decryptedData: Record<string, string> = {}
-
-      for (const [key, encryptedValue] of Object.entries(encryptedData)) {
-        decryptedData[key] = this.decrypt(encryptedValue as string)
-      }
-
-      return decryptedData
+      return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
     } catch (error) {
       console.error('Error loading generic storage:', error)
       return {}
     }
   }
 
-  private saveGenericStorage(data: Record<string, string>): void {
+  private saveGenericStorage(encryptedData: Record<string, string>): void {
     try {
-      const path = this.getGenericStoragePath()
-      const encryptedData: Record<string, string> = {}
-
-      for (const [key, value] of Object.entries(data)) {
-        encryptedData[key] = this.encrypt(value)
-      }
-
-      writeFileSync(path, JSON.stringify(encryptedData, null, 2), 'utf8')
+      writeFileSync(this.getGenericStoragePath(), JSON.stringify(encryptedData, null, 2), 'utf8')
     } catch (error) {
       console.error('Error saving generic storage:', error)
       throw error
@@ -282,14 +265,18 @@ class SecureStorage {
   }
 
   get(key: string): string | null {
-    const storage = this.loadGenericStorage()
-    return storage[key] || null
+    const value = this.loadGenericStorage()[key]
+    if (!value) return null
+    try {
+      return this.decrypt(value) || null
+    } catch (error) {
+      console.error(`Error decrypting ${key}:`, error)
+      return null
+    }
   }
 
   set(key: string, value: string): void {
-    const storage = this.loadGenericStorage()
-    storage[key] = value
-    this.saveGenericStorage(storage)
+    this.saveGenericStorage({ ...this.loadGenericStorage(), [key]: this.encrypt(value) })
   }
 
   delete(key: string): void {
