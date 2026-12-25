@@ -40,6 +40,8 @@ interface ChatContextType {
   /** State of each query block, by block id. */
   runs: Record<string, QueryRun>
   provider: AIProvider
+  /** A chat can hold rows shared with its provider, so it must not move to another one. */
+  isProviderLocked: boolean
   model: string
   keyStatus: 'checking' | 'missing' | 'ready'
   isEditingKey: boolean
@@ -321,6 +323,7 @@ export function ChatProvider({
     isWorking: turns.some((turn) => turn.status === 'working'),
     runs,
     provider,
+    isProviderLocked: turns.some((turn) => turn.status !== 'failed'),
     model,
     keyStatus,
     isEditingKey,
