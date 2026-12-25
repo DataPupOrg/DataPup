@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Callout, Flex, Text } from '@radix-ui/themes'
 import { useChatContext } from '../../contexts/ChatContext'
 import { CodeBlock } from './CodeBlock'
+import { TakeawayNote } from './TakeawayNote'
 
 interface QueryBlockProps {
   blockId: string
@@ -19,6 +20,13 @@ export function QueryBlock({ blockId, sql, title, isComplete }: QueryBlockProps)
   const [isCopied, setIsCopied] = useState(false)
   const run = runs[blockId]
   const isRunning = run?.status === 'running'
+  const blockRef = useRef<HTMLDivElement>(null)
+  const outcome = run?.takeaway?.status ?? run?.status
+
+  // The error or the takeaway opens below the query, which may be at the bottom of the chat
+  useEffect(() => {
+    if (outcome) blockRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [outcome])
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(sql)
@@ -33,7 +41,7 @@ export function QueryBlock({ blockId, sql, title, isComplete }: QueryBlockProps)
     )
 
   return (
-    <div className="chat-query">
+    <div className="chat-query" ref={blockRef}>
       <CodeBlock code={sql} language="sql" />
       <Flex className="chat-query-actions" align="center" gap="3" wrap="wrap">
         <Button
@@ -62,6 +70,7 @@ export function QueryBlock({ blockId, sql, title, isComplete }: QueryBlockProps)
           </Button>
         </Callout.Root>
       )}
+      {run?.takeaway && <TakeawayNote takeaway={run.takeaway} />}
     </div>
   )
 }

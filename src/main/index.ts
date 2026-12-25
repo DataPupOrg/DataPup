@@ -452,6 +452,8 @@ ipcMain.handle('ai:process', async (event, request) => {
   }
 })
 
+ipcMain.handle('ai:explainResult', (_, request) => aiAgent.explainResult(request))
+
 ipcMain.handle('ai:cancel', (_, requestId: string) => aiAgent.cancel(requestId))
 
 // IPC handlers for secure storage
