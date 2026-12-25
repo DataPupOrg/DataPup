@@ -10,3 +10,8 @@ self.MonacoEnvironment = {
 }
 
 loader.config({ monaco })
+
+export const EDITOR_FONT = "'JetBrains Mono Variable', Menlo, Consolas, monospace"
+
+// An editor that opens before the font has loaded places its cursor by the wrong letter width
+void document.fonts.load(`13px ${EDITOR_FONT}`).then(() => monaco.editor.remeasureFonts())
