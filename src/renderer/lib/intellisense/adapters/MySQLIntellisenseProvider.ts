@@ -1,8 +1,8 @@
-import { IntellisenseProvider } from '../IntellisenseProvider'
+import { StandardIntellisenseProvider } from '../StandardIntellisenseProvider'
 import type { SQLContext, DatabaseSchema, Position } from '../types'
 import { Monaco } from '@monaco-editor/react'
 
-export class MySQLIntellisenseProvider extends IntellisenseProvider {
+export class MySQLIntellisenseProvider extends StandardIntellisenseProvider {
   getDatabaseSpecificKeywords(): string[] {
     return [
       'AUTO_INCREMENT',
