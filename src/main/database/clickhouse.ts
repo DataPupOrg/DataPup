@@ -15,7 +15,8 @@ import {
   DatabasesResult,
   TablesResult,
   TableColumnsResult,
-  TableSchemaResult
+  TableSchemaResult,
+  OverviewQueries
 } from './interface'
 
 interface ClickHouseConfig {
@@ -476,6 +477,19 @@ class ClickHouseManager extends BaseDatabaseManager {
         success: false,
         message: 'Failed to get table schema'
       }
+    }
+  }
+
+  protected overviewQueries(connectionId: string, database?: string): OverviewQueries {
+    const name = database || this.getConnectionInfo(connectionId)?.database || 'default'
+    return {
+      columns: `SELECT table AS table_name,
+         name AS column_name,
+         type AS column_type,
+         is_in_primary_key AS is_primary_key
+       FROM system.columns
+       WHERE database = ${this.quoteString(name)}
+       ORDER BY table, position`
     }
   }
 

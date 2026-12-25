@@ -51,6 +51,11 @@ describe('describeError', () => {
     expect(describeError(message, 'OpenAI')).toMatchObject({ title, needsKey })
   })
 
+  it('says how long to wait when the provider does', () => {
+    const message = '429 Quota exceeded. Please retry in 36.2s.'
+    expect(describeError(message, 'Gemini').detail).toContain('Try again in 37 seconds.')
+  })
+
   it('shows any other message as it is', () => {
     expect(describeError('Model not found', 'OpenAI').detail).toBe('Model not found')
   })

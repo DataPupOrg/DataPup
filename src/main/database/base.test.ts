@@ -25,6 +25,10 @@ class FakeManager extends BaseDatabaseManager {
     }
   }
 
+  protected overviewQueries() {
+    return { columns: 'columns', references: 'references' }
+  }
+
   async connect() {
     return { success: true, message: '' }
   }

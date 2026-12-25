@@ -16,7 +16,10 @@ import {
   DatabasesResult,
   TablesResult,
   TableColumnsResult,
-  TableSchemaResult
+  TableSchemaResult,
+  TableOverview,
+  SchemaOverviewResult,
+  OverviewQueries
 } from './interface'
 
 export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
@@ -272,6 +275,41 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     tableName: string,
     database?: string
   ): Promise<TableSchemaResult>
+
+  protected abstract overviewQueries(connectionId: string, database?: string): OverviewQueries
+
+  /** Every table with its columns and foreign keys, in at most two queries. */
+  async getSchemaOverview(connectionId: string, database?: string): Promise<SchemaOverviewResult> {
+    const queries = this.overviewQueries(connectionId, database)
+    const columns = await this.query(connectionId, queries.columns)
+    if (!columns.success) return { success: false, message: columns.message, error: columns.error }
+
+    const tables = new Map<string, TableOverview>()
+    for (const row of columns.data ?? []) {
+      const table: TableOverview = tables.get(row.table_name) ?? {
+        name: row.table_name,
+        columns: [],
+        references: []
+      }
+      table.columns.push({
+        name: row.column_name,
+        type: row.column_type,
+        isPrimaryKey: Boolean(row.is_primary_key)
+      })
+      tables.set(row.table_name, table)
+    }
+
+    // Tables are still useful without their foreign keys
+    const references = queries.references && (await this.query(connectionId, queries.references))
+    for (const row of (references && references.data) || []) {
+      tables.get(row.table_name)?.references.push({
+        column: row.column_name,
+        table: row.target_table,
+        targetColumn: row.target_column ?? undefined
+      })
+    }
+    return { success: true, tables: [...tables.values()], message: `Found ${tables.size} tables` }
+  }
 
   getConnectionInfo(
     connectionId: string

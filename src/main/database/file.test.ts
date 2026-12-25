@@ -83,6 +83,22 @@ describe.each([
         (1, 'Ada', 9007199254740993), (2, 'O''Brien', 2), (3, NULL, 3)`)
     })
 
+    it('describes all tables with keys and links', async () => {
+      await rows(
+        'CREATE TABLE notes (id INTEGER PRIMARY KEY, owner INTEGER REFERENCES "user list" (id))'
+      )
+      const { tables } = await manager.getSchemaOverview(ID)
+      expect(tables?.map((table) => table.name)).toEqual(['notes', 'user list'])
+      expect(tables?.[0]).toEqual({
+        name: 'notes',
+        columns: [
+          { name: 'id', type: 'INTEGER', isPrimaryKey: true },
+          { name: 'owner', type: 'INTEGER', isPrimaryKey: false }
+        ],
+        references: [{ column: 'owner', table: 'user list', targetColumn: 'id' }]
+      })
+    })
+
     it('reports the query type and affected rows', async () => {
       const update = await manager.query(ID, `UPDATE "user list" SET big = 0 WHERE id > 1`)
       expect(update).toMatchObject({ success: true, data: [], isDML: true, affectedRows: 2 })

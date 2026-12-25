@@ -1,16 +1,17 @@
 import { ChatOpenAI } from '@langchain/openai'
 import { ChatAnthropic } from '@langchain/anthropic'
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
-import { DynamicStructuredTool } from '@langchain/core/tools'
-import { AgentExecutor, createToolCallingAgent } from '@langchain/classic/agents'
-import { ChatPromptTemplate, MessagesPlaceholder } from '@langchain/core/prompts'
-import { BufferMemory } from '@langchain/classic/memory'
-import { z } from 'zod'
+import { HumanMessage, SystemMessage } from '@langchain/core/messages'
 import { DatabaseManager } from '../database/manager'
 import { SecureStorage } from '../secureStorage'
-import { AITools } from './tools'
-import { createChatCallbacks } from './chatCallbacks'
 import { logger } from '../utils/logger'
+import { runAgent } from './agentLoop'
+import { recentTurns, toMessages, type HistoryTurn } from './history'
+import { buildSystemPrompt, type DatabaseContext } from './prompt'
+import { reviewQueries } from './queryReview'
+import { describeSchema } from './schemaContext'
+import { AITools } from './tools'
+import { createChatTools } from './tools/chatTools'
 import { resolveModel, type AIProvider } from '../../renderer/lib/chat/models'
 import type { ChatEvent } from '../../shared/chatEvents'
 import type { TakeawayRequest, TakeawayResponse } from '../../shared/takeaway'
@@ -35,19 +36,13 @@ interface AgentResponse {
   cancelled?: boolean
 }
 
-interface AgentState {
-  currentDatabase?: string
-  availableDatabases?: string[]
-  exploredTables: Set<string>
-  toolResultsCache: Map<string, any>
+interface ChatSession {
+  turns: HistoryTurn[]
 }
 
-interface AgentSession {
-  sharesRows: boolean
-  agent: AgentExecutor
-  memory: BufferMemory
-  state: AgentState
-}
+const MAX_SESSIONS = 20
+/** A lookup waits behind a query the person is running, so do not hold up the answer for it. */
+const LOOKUP_TIMEOUT_MS = 5000
 
 /** Rejects as soon as the signal aborts, even while a tool is still busy. */
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -59,48 +54,34 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return Promise.race([work, aborted])
 }
 
-const SYSTEM_PROMPT = `You are Biscuit, the assistant inside DataPup, a database client. You help people explore and query their database.
-
-How you talk:
-- Plain, short and friendly. Lead with the answer. No puns and no dog jokes.
-- Say "I" for yourself. Own your mistakes in one sentence, then fix them.
-
-How you work:
-1. Use the tools to look up tables and columns. Never guess a table or column name.
-2. Reuse what you already learned in this conversation instead of calling a tool again.
-3. If a table is not in the current database, look in the others.
-4. Put SQL in a \`\`\`sql block, one complete query per block.
-5. You cannot run queries. The person runs them with the Run button, so never say that a query ran or what it returned unless its result is in this conversation.
-6. Before a query that changes or deletes data, say plainly what it will change.`
-
-const NO_ROWS_PROMPT = `
-
-Row sharing is off, so you see table and column names but no values. When you need to know what the values look like, say so and mention the switch under the message box.`
-
-const systemPrompt = (shareRows: boolean) =>
-  shareRows ? SYSTEM_PROMPT : SYSTEM_PROMPT + NO_ROWS_PROMPT
-
-/** The text of a model reply, which is a string or a list of content parts. */
-function replyText(content: unknown): string {
-  if (typeof content === 'string') return content
-  const parts = Array.isArray(content) ? content : [content]
-  return parts
-    .filter((part) => typeof part?.text === 'string')
-    .map((part) => part.text)
-    .join('\n')
+/** The result, or undefined when it fails or takes too long. */
+async function within<T>(milliseconds: number, work: Promise<T>): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), milliseconds)
+  })
+  try {
+    return await Promise.race([work, timeout])
+  } catch (error) {
+    logger.warn('A database lookup for the chat failed:', error)
+    return undefined
+  } finally {
+    clearTimeout(timer)
+  }
 }
+
+/** Each retry uses up quota, and the chat has a button to try again. */
+const MAX_RETRIES = 2
 
 export class LangChainAgent {
   private databaseManager: DatabaseManager
   private secureStorage: SecureStorage
-  private aiTools: AITools
-  private sessions: Map<string, AgentSession> = new Map()
+  private sessions: Map<string, ChatSession> = new Map()
   private running: Map<string, AbortController> = new Map()
 
   constructor(databaseManager: DatabaseManager, secureStorage: SecureStorage) {
     this.databaseManager = databaseManager
     this.secureStorage = secureStorage
-    this.aiTools = new AITools(databaseManager)
   }
 
   private async getModel(provider: AIProvider = 'openai', wantedModel?: string) {
@@ -117,6 +98,7 @@ export class LangChainAgent {
         return new ChatOpenAI({
           apiKey,
           model,
+          maxRetries: MAX_RETRIES,
           // Chat Completions only allows tools with reasoning turned off
           useResponsesApi: true,
           // Keeps OpenAI from storing responses, so reasoning has to be sent back with each step
@@ -127,6 +109,7 @@ export class LangChainAgent {
         return new ChatOpenAI({
           apiKey,
           model,
+          maxRetries: MAX_RETRIES,
           configuration: {
             baseURL: 'https://openrouter.ai/api/v1',
             defaultHeaders: {
@@ -138,194 +121,15 @@ export class LangChainAgent {
         return new ChatAnthropic({
           apiKey,
           model,
+          maxRetries: MAX_RETRIES,
           // Thinking counts towards the limit
           maxTokens: 16000
         })
       case 'gemini':
-        return new ChatGoogleGenerativeAI({ apiKey, model })
+        return new ChatGoogleGenerativeAI({ apiKey, model, maxRetries: MAX_RETRIES })
       default:
         throw new Error(`Unsupported provider: ${provider}`)
     }
-  }
-
-  private createTools(connectionId: string, state: AgentState, shareRows: boolean) {
-    const tools = [
-      new DynamicStructuredTool({
-        name: 'listDatabases',
-        description: 'Get all available databases',
-        schema: z.object({}),
-        func: async () => {
-          const cacheKey = 'listDatabases'
-
-          // Check cache first
-          if (state.toolResultsCache.has(cacheKey)) {
-            logger.debug('Using cached result for listDatabases')
-            return JSON.stringify(state.toolResultsCache.get(cacheKey))
-          }
-
-          const result = await this.aiTools.listDatabases(connectionId)
-
-          // Cache the result
-          if (result.success && result.databases) {
-            state.toolResultsCache.set(cacheKey, result)
-            state.availableDatabases = result.databases
-          }
-
-          return JSON.stringify(result)
-        }
-      }),
-      new DynamicStructuredTool({
-        name: 'listTables',
-        description: 'Get all tables in a database',
-        schema: z.object({
-          database: z.string().optional().describe('Database name (optional)')
-        }),
-        func: async ({ database: db }) => {
-          const targetDb = db || state.currentDatabase
-          const cacheKey = `listTables:${targetDb || 'default'}`
-
-          // Check cache first
-          if (state.toolResultsCache.has(cacheKey)) {
-            logger.debug(`Using cached result for listTables in ${targetDb}`)
-            return JSON.stringify(state.toolResultsCache.get(cacheKey))
-          }
-
-          const result = await this.aiTools.listTables(connectionId, targetDb)
-
-          // Cache the result and track explored tables
-          if (result.success && result.tables) {
-            state.toolResultsCache.set(cacheKey, result)
-            result.tables.forEach((table) => state.exploredTables.add(table))
-          }
-
-          return JSON.stringify(result)
-        }
-      }),
-      new DynamicStructuredTool({
-        name: 'getTableSchema',
-        description: 'Get schema of a specific table',
-        schema: z.object({
-          table: z.string().describe('Table name'),
-          database: z.string().optional().describe('Database name (optional)')
-        }),
-        func: async ({ table, database: db }) => {
-          const result = await this.aiTools.getTableSchema(
-            connectionId,
-            table,
-            db || state.currentDatabase
-          )
-          return JSON.stringify(result)
-        }
-      }),
-      new DynamicStructuredTool({
-        name: 'getSampleRows',
-        description: 'Get sample data from a table',
-        schema: z.object({
-          table: z.string().describe('Table name'),
-          database: z.string().optional().describe('Database name'),
-          limit: z.number().optional().default(5).describe('Number of rows to return')
-        }),
-        func: async ({ table, database: db, limit }) => {
-          const result = await this.aiTools.getSampleRows(
-            connectionId,
-            db || state.currentDatabase,
-            table,
-            limit
-          )
-          return JSON.stringify(result)
-        }
-      }),
-      new DynamicStructuredTool({
-        name: 'searchTables',
-        description: 'Search for tables by name pattern',
-        schema: z.object({
-          pattern: z.string().describe('Search pattern'),
-          database: z.string().optional().describe('Database name (optional)')
-        }),
-        func: async ({ pattern, database: db }) => {
-          const result = await this.aiTools.searchTables(
-            connectionId,
-            pattern,
-            db || state.currentDatabase
-          )
-          return JSON.stringify(result)
-        }
-      }),
-      new DynamicStructuredTool({
-        name: 'searchColumns',
-        description: 'Search for columns by name pattern',
-        schema: z.object({
-          pattern: z.string().describe('Search pattern'),
-          database: z.string().optional().describe('Database name (optional)')
-        }),
-        func: async ({ pattern, database: db }) => {
-          const result = await this.aiTools.searchColumns(
-            connectionId,
-            pattern,
-            db || state.currentDatabase
-          )
-          return JSON.stringify(result)
-        }
-      }),
-      new DynamicStructuredTool({
-        name: 'analyzeQueryPerformance',
-        description:
-          'Analyze SQL query performance using EXPLAIN ANALYZE and provide optimization suggestions',
-        schema: z.object({
-          sql: z.string().describe('SQL query to analyze for performance'),
-          database: z.string().optional().describe('Database name (optional)')
-        }),
-        func: async ({ sql, database: db }) => {
-          const targetDb = db || state.currentDatabase
-
-          const result = await this.aiTools.analyzeQueryPerformance(connectionId, sql, targetDb)
-
-          return JSON.stringify(result)
-        }
-      })
-    ]
-
-    return shareRows ? tools : tools.filter((tool) => tool.name !== 'getSampleRows')
-  }
-
-  /** Builds the agent. Memory and state carry over from an earlier session when given. */
-  private async createSession(
-    { connectionId, database, provider, model, shareRows = false }: AgentRequest,
-    earlier?: AgentSession
-  ): Promise<AgentSession> {
-    const state: AgentState = earlier?.state ?? {
-      currentDatabase: database,
-      availableDatabases: [],
-      exploredTables: new Set(),
-      toolResultsCache: new Map()
-    }
-    const memory =
-      earlier?.memory ??
-      new BufferMemory({
-        memoryKey: 'chat_history',
-        inputKey: 'input',
-        outputKey: 'output',
-        returnMessages: true,
-        aiPrefix: 'Assistant',
-        humanPrefix: 'Human'
-      })
-    const tools = this.createTools(connectionId, state, shareRows)
-
-    const prompt = ChatPromptTemplate.fromMessages([
-      ['system', systemPrompt(shareRows)],
-      new MessagesPlaceholder('chat_history'),
-      ['human', '{input}'],
-      ['placeholder', '{agent_scratchpad}']
-    ])
-
-    const agent = new AgentExecutor({
-      agent: createToolCallingAgent({ llm: await this.getModel(provider, model), tools, prompt }),
-      tools,
-      memory,
-      maxIterations: 15,
-      handleParsingErrors: true
-    })
-    return { agent, memory, state, sharesRows: shareRows }
   }
 
   cancel(requestId: string): boolean {
@@ -338,26 +142,23 @@ export class LangChainAgent {
     request: AgentRequest,
     onEvent: (event: ChatEvent) => void
   ): Promise<AgentResponse> {
+    const {
+      requestId,
+      connectionId,
+      query,
+      provider = 'openai',
+      model,
+      shareRows = false
+    } = request
     const controller = new AbortController()
     const { signal } = controller
-    this.running.set(request.requestId, controller)
+    this.running.set(requestId, controller)
 
     const emit = (event: ChatEvent) => {
       if (!signal.aborted) onEvent(event)
     }
 
     try {
-      const {
-        connectionId,
-        query,
-        database,
-        provider = 'openai',
-        sessionId,
-        model,
-        shareRows = false
-      } = request
-
-      // Check if connection is active
       if (!this.databaseManager.isConnected(connectionId)) {
         return {
           success: false,
@@ -365,118 +166,37 @@ export class LangChainAgent {
         }
       }
 
-      const sessionKey = sessionId || `${provider}-${connectionId}-default`
-      let session = this.sessions.get(sessionKey)
+      const session = this.getSession(request.sessionId || `${provider}-${connectionId}-default`)
+      // Answers can repeat rows the model has read, so forget them when sharing is turned off
+      if (!shareRows) session.turns = session.turns.filter((turn) => !turn.sharedRows)
 
-      // Rows the model has seen stay in its memory, so forget them when sharing is turned off
-      if (session?.sharesRows && !shareRows) session = undefined
-      const isNewSession = !session
+      const info = this.databaseManager.getConnectionInfo(connectionId)
+      const database = request.database || info?.database || undefined
+      const tools = new AITools(this.databaseManager, connectionId, database)
+      const llm = await this.getModel(provider, model)
+      const context = await untilAborted(
+        this.readContext(tools, query, info?.type, database),
+        signal
+      )
 
-      if (!session || session.sharesRows !== shareRows) {
-        session = await this.createSession(request, session)
-        this.sessions.set(sessionKey, session)
-      }
-
-      if (isNewSession) {
-        // Auto-discover available databases when session starts
-        try {
-          const databasesResult = await this.aiTools.listDatabases(connectionId)
-
-          if (databasesResult.success && databasesResult.databases) {
-            session.state.availableDatabases = databasesResult.databases
-            session.state.toolResultsCache.set('listDatabases', databasesResult)
-          }
-        } catch (error) {
-          // If auto-discovery fails, continue without it
-          console.warn('Failed to auto-discover databases:', error)
-        }
-      }
-
-      // Update state with current context
-      if (database) {
-        session.state.currentDatabase = database
-      }
-
-      // Build context-aware input
-      const contextInfo = []
-      const connectionInfo = this.databaseManager.getConnectionInfo(connectionId)
-      if (connectionInfo?.type) {
-        contextInfo.push(`Database type: ${connectionInfo.type}`)
-      }
-      if (session.state.currentDatabase) {
-        contextInfo.push(`Current database: ${session.state.currentDatabase}`)
-      }
-      const availableDbs = session.state.availableDatabases || []
-      if (availableDbs.length > 0) {
-        contextInfo.push(`Available databases: ${availableDbs.join(', ')}`)
-      }
-      if (session.state.exploredTables.size > 0) {
-        contextInfo.push(
-          `Previously explored tables: ${Array.from(session.state.exploredTables).join(', ')}`
-        )
-      }
-
-      const contextualInput =
-        contextInfo.length > 0 ? `[Context: ${contextInfo.join('. ')}]\n\n${query}` : query
-
-      // Execute the agent with state context
-      logger.info(`Processing query with ${provider}: ${query}`)
-
-      logger.debug('Invoking agent with input:', contextualInput)
-      const memoryVars = await session.memory.loadMemoryVariables({})
-      logger.debug('Memory state:', JSON.stringify(memoryVars, null, 2))
-
-      const config = { signal, callbacks: [createChatCallbacks(emit)] }
-      let result
-      try {
-        result = await untilAborted(
-          session.agent.invoke({ input: contextualInput }, config),
+      const answer = await untilAborted(
+        runAgent({
+          model: llm,
+          tools: createChatTools(tools, shareRows),
+          messages: [
+            new SystemMessage(buildSystemPrompt(context, shareRows)),
+            ...toMessages(recentTurns(session.turns)),
+            new HumanMessage(query)
+          ],
+          review: (text) =>
+            reviewQueries(text, (sql) => within(LOOKUP_TIMEOUT_MS, tools.findQueryError(sql))),
+          emit,
           signal
-        )
-      } catch (invokeError: any) {
-        if (signal.aborted) throw invokeError
-        logger.error('Error during agent invoke:', invokeError)
-        logger.error('Error stack:', invokeError.stack)
-
-        // Check if this is a Claude-specific message formatting error
-        if (provider === 'claude' && invokeError.message?.includes("reading 'map'")) {
-          logger.warn('Claude message formatting error detected, attempting without memory')
-
-          // Create a new agent without memory for this request
-          const modelWithoutMemory = await this.getModel(provider, model)
-          const toolsWithoutMemory = this.createTools(connectionId, session.state, shareRows)
-
-          const promptWithoutMemory = ChatPromptTemplate.fromMessages([
-            ['system', systemPrompt(shareRows)],
-            ['human', '{input}'],
-            ['placeholder', '{agent_scratchpad}']
-          ])
-
-          const agentWithoutMemory = createToolCallingAgent({
-            llm: modelWithoutMemory,
-            tools: toolsWithoutMemory,
-            prompt: promptWithoutMemory
-          })
-
-          const executorWithoutMemory = new AgentExecutor({
-            agent: agentWithoutMemory,
-            tools: toolsWithoutMemory,
-            maxIterations: 5,
-            handleParsingErrors: true
-          })
-
-          result = await untilAborted(
-            executorWithoutMemory.invoke({ input: contextualInput }, config),
-            signal
-          )
-        } else {
-          throw invokeError
-        }
-      }
-
-      logger.debug('Agent result:', result)
-
-      return { success: true, message: replyText(result.output) }
+        }),
+        signal
+      )
+      if (answer) session.turns.push({ question: query, answer, sharedRows: shareRows })
+      return { success: true, message: answer }
     } catch (error) {
       if (signal.aborted) return { success: false, cancelled: true }
       logger.error('Error processing query:', error)
@@ -485,9 +205,41 @@ export class LangChainAgent {
         error: error instanceof Error ? error.message : 'Unknown error occurred'
       }
     } finally {
-      this.running.delete(request.requestId)
+      this.running.delete(requestId)
     }
   }
+
+  private getSession(id: string): ChatSession {
+    const session = this.sessions.get(id) ?? { turns: [] }
+    // Map keeps insertion order, so the first key is the chat that was used least recently
+    this.sessions.delete(id)
+    this.sessions.set(id, session)
+    if (this.sessions.size > MAX_SESSIONS) {
+      this.sessions.delete(this.sessions.keys().next().value!)
+    }
+    return session
+  }
+
+  /** What the model should know up front. A slow or failing lookup is left to the tools. */
+  private async readContext(
+    tools: AITools,
+    question: string,
+    type?: string,
+    database?: string
+  ): Promise<DatabaseContext> {
+    const [overview, databases] = await Promise.all([
+      within(LOOKUP_TIMEOUT_MS, tools.getOverview()),
+      // A PostgreSQL connection cannot reach other databases
+      type === 'postgresql' ? undefined : within(LOOKUP_TIMEOUT_MS, tools.listDatabases())
+    ])
+    return {
+      type,
+      database,
+      otherDatabases: databases?.databases?.filter((name) => name !== database) ?? [],
+      schema: overview?.tables && describeSchema(overview.tables, question, database)
+    }
+  }
+
   /** Says what a query result shows. Only called when the person shares rows. */
   async explainResult(request: TakeawayRequest): Promise<TakeawayResponse> {
     const { requestId, sessionId, provider, model } = request
@@ -508,16 +260,14 @@ export class LangChainAgent {
         ),
         signal
       )
-      const takeaway = parseTakeaway(replyText(reply.content))
+      const takeaway = parseTakeaway(reply.text)
 
       // Lets the next question refer to this result
-      const session = this.sessions.get(sessionId)
-      if (session?.sharesRows) {
-        await session.memory.saveContext(
-          { input: `I ran a query.\n${input}` },
-          { output: takeaway.text }
-        )
-      }
+      this.sessions.get(sessionId)?.turns.push({
+        question: `I ran a query.\n${input}`,
+        answer: takeaway.text,
+        sharedRows: true
+      })
       return { success: true, ...takeaway }
     } catch (error) {
       if (signal.aborted) return { success: false, cancelled: true }

@@ -23,8 +23,13 @@ data-pup/
 │   │   │   ├── factory.ts    # Database factory
 │   │   │   └── manager.ts    # Connection manager
 │   │   ├── llm/        # AI/LLM integration
-│   │   │   ├── langchainAgent.ts # LangChain agent setup
-│   │   │   └── tools/        # AI tools for SQL generation
+│   │   │   ├── langchainAgent.ts # Chat sessions and AI providers
+│   │   │   ├── agentLoop.ts      # Model calls, tool calls and one fix of a rejected query
+│   │   │   ├── prompt.ts         # System prompt
+│   │   │   ├── schemaContext.ts  # Tables and columns the model gets up front
+│   │   │   ├── history.ts        # Earlier turns that go with a question
+│   │   │   ├── queryReview.ts    # Checks the SQL in an answer
+│   │   │   └── tools/            # Lookups the model can make
 │   │   └── utils/      # Utilities (logger, etc.)
 │   ├── preload/        # Preload scripts for IPC
 │   └── renderer/       # React application
