@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PostgreSQLManager } from './postgresql'
 
-const client = { connect: vi.fn(), query: vi.fn(), end: vi.fn() }
+const client = {
+  connect: vi.fn(),
+  query: vi.fn(),
+  end: vi.fn(),
+  getTransactionStatus: vi.fn()
+}
 
 vi.mock('pg', () => ({
   Client: vi.fn(function () {
@@ -24,6 +29,7 @@ beforeEach(async () => {
   client.connect.mockReset()
   client.end.mockReset()
   client.query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 })
+  client.getTransactionStatus.mockReset().mockReturnValue('I')
   manager = new PostgreSQLManager()
   await manager.connect(config, 'c1')
   client.query.mockClear()
@@ -45,6 +51,44 @@ describe('read-only connections', () => {
 
   it('allows writes on other connections', async () => {
     expect((await manager.query('c1', 'DELETE FROM users')).success).toBe(true)
+  })
+})
+
+describe('read-only transactions', () => {
+  const statements = () => client.query.mock.calls.map(([query]) => query)
+  const wrapped = [
+    'BEGIN TRANSACTION READ ONLY',
+    { text: 'SELECT 1', queryMode: 'extended' },
+    'ROLLBACK'
+  ]
+
+  it('wraps every query on a read-only connection', async () => {
+    await manager.connect({ ...config, readonly: true }, 'ro')
+    client.query.mockClear()
+    await manager.query('ro', 'SELECT 1')
+    expect(statements()).toEqual(wrapped)
+  })
+
+  it('wraps queryReadOnly on a writable connection', async () => {
+    await manager.queryReadOnly('c1', 'SELECT 1')
+    expect(statements()).toEqual(wrapped)
+  })
+
+  it('leaves an open transaction alone', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    client.getTransactionStatus.mockReturnValue('T')
+    expect((await manager.queryReadOnly('c1', 'SELECT 1')).success).toBe(false)
+    expect(client.query).not.toHaveBeenCalled()
+  })
+
+  it('reports the query error after rolling back', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    client.query.mockImplementation(async (query) => {
+      if (typeof query === 'object') throw new Error('cannot execute DELETE')
+    })
+    const result = await manager.queryReadOnly('c1', 'SELECT 1')
+    expect(result.error).toBe('cannot execute DELETE')
+    expect(statements()).toEqual(wrapped)
   })
 })
 

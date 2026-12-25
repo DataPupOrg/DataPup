@@ -149,12 +149,13 @@ export interface TableFilter {
 }
 
 export interface TableQueryOptions {
-  database: string
+  database?: string
   table: string
   filters?: TableFilter[]
   orderBy?: Array<{ column: string; direction: 'asc' | 'desc' }>
   limit?: number
   offset?: number
+  skipTotal?: boolean
 }
 
 export interface DatabaseManagerInterface {
@@ -166,6 +167,7 @@ export interface DatabaseManagerInterface {
 
   // Query execution
   query(connectionId: string, sql: string, sessionId?: string): Promise<QueryResult>
+  queryReadOnly(connectionId: string, sql: string): Promise<QueryResult>
   cancelQuery(connectionId: string, queryId: string): Promise<{ success: boolean; message: string }>
 
   // Table query with filters

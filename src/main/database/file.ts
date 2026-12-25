@@ -137,7 +137,7 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
   }
 
   async queryTable(connectionId: string, options: TableQueryOptions): Promise<QueryResult> {
-    const { database, table, filters = [], orderBy = [], limit, offset } = options
+    const { database, table, filters = [], orderBy = [], limit, offset, skipTotal } = options
 
     let source = `FROM ${this.qualifyTable(connectionId, table, database)}`
     const conditions = filters.map((filter) => this.buildWhereClause(filter)).filter(Boolean)
@@ -159,7 +159,7 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
     }
 
     const result = await this.query(connectionId, sql)
-    if (!result.success || !limit) return result
+    if (!result.success || !limit || skipTotal) return result
 
     const count = await this.query(connectionId, `SELECT COUNT(*) AS total ${source}`)
     if (!count.success) return result

@@ -335,7 +335,8 @@ class MySQLManager extends BaseDatabaseManager {
     try {
       const { database, table, filters = [], orderBy = [], limit, offset } = options
 
-      let fromClause = `FROM ${this.escapeIdentifier(database)}.${this.escapeIdentifier(table)}`
+      const name = this.escapeIdentifier(table)
+      let fromClause = `FROM ${database ? `${this.escapeIdentifier(database)}.${name}` : name}`
 
       // Add WHERE clause if filters are provided
       if (filters.length > 0) {

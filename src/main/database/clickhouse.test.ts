@@ -56,6 +56,23 @@ describe('query', () => {
   })
 })
 
+describe('read-only connections', () => {
+  it('asks the server to block writes', async () => {
+    await manager.connect({ ...config, readonly: true }, 'ro')
+    await manager.query('ro', 'SELECT 1')
+    expect(client.query).toHaveBeenLastCalledWith(
+      expect.objectContaining({ clickhouse_settings: { readonly: '2' } })
+    )
+  })
+})
+
+describe('identifiers', () => {
+  it('escapes backticks and backslashes', async () => {
+    await manager.getTableSchema('c1', 'a`b\\c', 'shop')
+    expect(client.query.mock.lastCall?.[0].query).toBe('DESCRIBE `shop`.`a\\`b\\\\c`')
+  })
+})
+
 describe('updateRow', () => {
   it('runs an ALTER TABLE mutation', async () => {
     const result = await manager.updateRow('c1', 'users', { id: 1 }, { path: "C:\\it's" }, 'db')

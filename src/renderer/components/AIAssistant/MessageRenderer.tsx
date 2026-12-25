@@ -13,6 +13,8 @@ export function MessageRenderer({ content, sqlQuery, onRunQuery }: MessageRender
   return (
     <Box>
       <ReactMarkdown
+        // Loading an image could send query results to the host in its URL
+        disallowedElements={['img']}
         components={{
           code({ node: _node, className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || '')
