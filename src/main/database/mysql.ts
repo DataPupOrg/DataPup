@@ -333,7 +333,7 @@ class MySQLManager extends BaseDatabaseManager {
     sessionId?: string
   ): Promise<QueryResult> {
     try {
-      const { database, table, filters = [], orderBy = [], limit, offset } = options
+      const { database, table, filters = [], orderBy = [], limit, offset, skipTotal } = options
 
       const name = this.escapeIdentifier(table)
       let fromClause = `FROM ${database ? `${this.escapeIdentifier(database)}.${name}` : name}`
@@ -368,7 +368,7 @@ class MySQLManager extends BaseDatabaseManager {
 
       const result = await this.query(connectionId, sql, sessionId)
 
-      if (result.success && limit) {
+      if (result.success && limit && !skipTotal) {
         const count = await this.query(connectionId, `SELECT COUNT(*) AS total ${fromClause}`)
         if (count.success && count.data?.[0]) {
           result.totalRows = Number(count.data[0].total)

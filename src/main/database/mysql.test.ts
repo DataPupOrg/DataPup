@@ -101,6 +101,11 @@ describe('queryTable', () => {
     ])
     expect(result).toMatchObject({ data: [{ id: 3 }, { id: 4 }], totalRows: 5, hasMore: true })
   })
+
+  it('skips the count when the total is not needed', async () => {
+    await manager.queryTable('c1', { table: 'users', limit: 5, skipTotal: true })
+    expect(executedSql()).toEqual(['SELECT * FROM `users` LIMIT 5'])
+  })
 })
 
 describe('getTableFullSchema', () => {
