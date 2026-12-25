@@ -16,7 +16,8 @@ import {
   DatabasesResult,
   TablesResult,
   TableColumnsResult,
-  TableSchemaResult
+  TableSchemaResult,
+  OverviewQueries
 } from './interface'
 
 interface MySQLConfig {
@@ -308,6 +309,26 @@ class MySQLManager extends BaseDatabaseManager {
       return { success: false, message: 'Failed to get table schema' }
     } catch (error: any) {
       return { success: false, message: `Error getting table schema: ${error.message}` }
+    }
+  }
+
+  protected overviewQueries(connectionId: string, database?: string): OverviewQueries {
+    const name = database || this.connections.get(connectionId)?.config.database
+    const schema = name ? this.quoteString(name) : 'DATABASE()'
+    return {
+      columns: `SELECT TABLE_NAME AS table_name,
+         COLUMN_NAME AS column_name,
+         COLUMN_TYPE AS column_type,
+         COLUMN_KEY = 'PRI' AS is_primary_key
+       FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = ${schema}
+       ORDER BY TABLE_NAME, ORDINAL_POSITION`,
+      references: `SELECT TABLE_NAME AS table_name,
+         COLUMN_NAME AS column_name,
+         REFERENCED_TABLE_NAME AS target_table,
+         REFERENCED_COLUMN_NAME AS target_column
+       FROM information_schema.KEY_COLUMN_USAGE
+       WHERE TABLE_SCHEMA = ${schema} AND REFERENCED_TABLE_NAME IS NOT NULL`
     }
   }
 

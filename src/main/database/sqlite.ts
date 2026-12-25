@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { ExecutionResult, FileDatabaseManager } from './file'
-import { ColumnSchema, TableFilter } from './interface'
+import { ColumnSchema, OverviewQueries, TableFilter } from './interface'
 
 const NUMBER_PATTERN = /^-?\d{1,15}(\.\d+)?$/
 
@@ -83,6 +83,27 @@ export class SQLiteManager extends FileDatabaseManager<Database.Database> {
         isPrimaryKey: row.pk > 0
       }))
     return { success: true, schema, message: `Found ${schema.length} columns` }
+  }
+
+  protected overviewQueries(_connectionId: string, database = 'main'): OverviewQueries {
+    const schema = this.escapeValue(database)
+    const tables = `${this.escapeIdentifier(database)}.sqlite_master`
+    return {
+      columns: `SELECT t.name AS table_name,
+         c.name AS column_name,
+         c.type AS column_type,
+         c.pk > 0 AS is_primary_key
+       FROM ${tables} t JOIN pragma_table_xinfo(t.name, ${schema}) c
+       WHERE t.type IN ('table', 'view') AND t.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+         AND c.hidden <> 1
+       ORDER BY t.name, c.cid`,
+      references: `SELECT t.name AS table_name,
+         k."from" AS column_name,
+         k."table" AS target_table,
+         k."to" AS target_column
+       FROM ${tables} t JOIN pragma_foreign_key_list(t.name, ${schema}) k
+       WHERE t.type = 'table'`
+    }
   }
 
   // View columns can lack a declared type, and SQLite then never matches a
