@@ -54,6 +54,30 @@ function encryptLegacy(text: string, userData: string): string {
   return `${iv.toString('hex')}:${cipher.update(text, 'utf8', 'hex')}${cipher.final('hex')}`
 }
 
+/** Runs in the main process and stands in for the Claude API. One model is always busy. */
+function answerAsClaude(_electron: unknown, busyModel: string) {
+  globalThis.fetch = async (_url, init) => {
+    const { model } = JSON.parse(String(init?.body))
+    if (model === busyModel) {
+      const error = { type: 'overloaded_error', message: 'Overloaded' }
+      return Response.json({ type: 'error', error }, { status: 529 })
+    }
+    const text = `Counted by ${model}.`
+    const usage = { input_tokens: 1, output_tokens: 1 }
+    const message = { id: 'm', type: 'message', role: 'assistant', model, content: [], usage }
+    const events = [
+      { type: 'message_start', message },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage },
+      { type: 'message_stop' }
+    ]
+    const body = events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+    return new Response(body.join(''), { headers: { 'content-type': 'text/event-stream' } })
+  }
+}
+
 const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 
 beforeAll(async () => {
@@ -151,6 +175,36 @@ describe('packaged app', () => {
       )
       expect(password).toBe(PASSWORD)
     }
+  })
+
+  it('answers in the chat, also after changing a busy model', async () => {
+    const page = await start(join(folder, 'chat'))
+    await app!.evaluate(answerAsClaude, 'claude-sonnet-5-6')
+    await page.evaluate(
+      async (database) => {
+        const { api, localStorage } = window as any
+        localStorage.setItem('datapup-ai-provider', 'claude')
+        await api.secureStorage.set('ai-api-key-claude', 'key')
+        const config = { type: 'sqlite', host: '', port: 0, username: '', password: '', database }
+        const { connectionId } = await api.database.connect({ ...config, label: 'Shop' })
+        await api.database.disconnect(connectionId)
+      },
+      join(folder, 'shop.db')
+    )
+    await page.reload()
+
+    await page.getByText('Shop', { exact: true }).click()
+    const question = page.getByLabel('Ask about your data')
+    await question.fill('How many treats are there?')
+    await question.press('Enter')
+    const tryAgain = page.getByRole('button', { name: 'Try again' })
+    await tryAgain.waitFor()
+
+    await page.getByLabel('Model', { exact: true }).click()
+    await page.getByRole('option', { name: 'Claude Haiku 5.5' }).click()
+    await tryAgain.click()
+
+    await page.getByText('Counted by claude-haiku-5-5.').waitFor()
   })
 
   // Replaces the DataPup keychain entry and leaves a prompt open, so it only runs in CI.
