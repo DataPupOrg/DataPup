@@ -31,8 +31,12 @@ export class AITools {
     limit: number = 5
   ) {
     try {
-      const query = `SELECT * FROM ${database ? `${database}.` : ''}${tableName} LIMIT ${limit}`
-      return await this.databaseManager.query(connectionId, query)
+      return await this.databaseManager.queryTable(connectionId, {
+        database: database ?? '',
+        table: tableName,
+        limit,
+        skipTotal: true
+      })
     } catch (error) {
       logger.error('Error getting sample rows:', error)
       return {

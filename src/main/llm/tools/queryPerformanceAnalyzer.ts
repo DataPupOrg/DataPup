@@ -34,19 +34,27 @@ export class QueryPerformanceAnalyzer {
     sql: string,
     database?: string
   ): Promise<QueryPerformanceResult> {
+    if (!this.isSingleStatement(sql)) {
+      return {
+        success: false,
+        error: 'Only a single SELECT, WITH, INSERT, UPDATE or DELETE statement can be analyzed',
+        originalQuery: sql
+      }
+    }
+
     try {
       const databaseType = this.getDatabaseType(connectionId)
       let explainQuery = this.buildExplainQuery(sql, databaseType)
 
       logger.debug(`Analyzing query performance for ${databaseType}: ${explainQuery}`)
 
-      let result = await this.databaseManager.query(connectionId, explainQuery)
+      let result = await this.databaseManager.queryReadOnly(connectionId, explainQuery)
 
       // If the database-specific EXPLAIN fails, try basic EXPLAIN as fallback
       if (!result.success && databaseType !== 'unknown') {
         logger.warn(`Database-specific EXPLAIN failed, trying basic EXPLAIN: ${result.error}`)
         explainQuery = `EXPLAIN ${sql}`
-        result = await this.databaseManager.query(connectionId, explainQuery)
+        result = await this.databaseManager.queryReadOnly(connectionId, explainQuery)
       }
 
       if (!result.success) {
@@ -113,6 +121,13 @@ export class QueryPerformanceAnalyzer {
       default:
         return `${this.explainConfigs.default} ${sql}`
     }
+  }
+
+  // The text after EXPLAIN comes from the model. Requiring a known keyword also stops
+  // "ANALYZE DELETE ..." from turning the plain EXPLAIN fallback into one that runs the query.
+  private isSingleStatement(sql: string): boolean {
+    const statement = sql.trim().replace(/;$/, '')
+    return /^(SELECT|WITH|INSERT|UPDATE|DELETE)\b/i.test(statement) && !statement.includes(';')
   }
 
   private isReadStatement(sql: string): boolean {

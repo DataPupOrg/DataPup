@@ -144,6 +144,12 @@ class DatabaseManager {
     )
   }
 
+  async queryReadOnly(connectionId: string, sql: string): Promise<QueryResult> {
+    return this.run(connectionId, 'Query execution failed', (manager) =>
+      manager.queryReadOnly(connectionId, sql)
+    )
+  }
+
   async cancelQuery(connectionId: string, queryId: string): Promise<OperationResult> {
     return this.run(connectionId, 'Failed to cancel query', (manager) =>
       manager.cancelQuery(connectionId, queryId)

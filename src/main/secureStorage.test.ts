@@ -44,7 +44,7 @@ describe('connections', () => {
   it('replaces a connection with the same id', () => {
     storage.saveConnection(connection)
     storage.saveConnection({ ...connection, name: 'Renamed' })
-    expect(storage.getConnections().map((c) => c.name)).toEqual(['Renamed'])
+    expect(storage.listConnections().map((c) => c.name)).toEqual(['Renamed'])
   })
 
   it('keeps the password when an update leaves it out', () => {
@@ -62,7 +62,7 @@ describe('connections', () => {
     expect(storage.updateConnection('missing', { name: 'x' })).toBe(false)
     expect(storage.deleteConnection('missing')).toBe(false)
     expect(storage.deleteConnection('c1')).toBe(true)
-    expect(storage.getConnections()).toEqual([])
+    expect(storage.listConnections()).toEqual([])
   })
 })
 

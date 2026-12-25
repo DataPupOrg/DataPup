@@ -33,6 +33,8 @@ interface EncryptedConnection {
   lastUsed?: string
 }
 
+const PRIVATE_FILE = { encoding: 'utf8', mode: 0o600 } as const
+
 class SecureStorage {
   private storagePath: string
   private encryptionKey: string
@@ -98,7 +100,7 @@ class SecureStorage {
 
   private saveConnections(connections: EncryptedConnection[]): void {
     try {
-      writeFileSync(this.storagePath, JSON.stringify(connections, null, 2), 'utf8')
+      writeFileSync(this.storagePath, JSON.stringify(connections, null, 2), PRIVATE_FILE)
     } catch (error) {
       console.error('Error saving connections:', error)
       throw error
@@ -134,28 +136,16 @@ class SecureStorage {
     this.saveConnections(connections)
   }
 
-  getConnections(): DatabaseConnection[] {
-    const encryptedConnections = this.loadConnections()
-
-    return encryptedConnections.map((conn) => ({
-      id: conn.id,
-      name: conn.name,
-      type: conn.type,
-      host: conn.host,
-      port: conn.port,
-      database: conn.database,
-      username: conn.username,
-      password: this.decrypt(conn.encryptedPassword),
-      secure: conn.secure,
-      readonly: conn.readonly,
-      createdAt: conn.createdAt,
-      lastUsed: conn.lastUsed
-    }))
+  listConnections(): Omit<DatabaseConnection, 'password'>[] {
+    return this.loadConnections().map(({ encryptedPassword: _encryptedPassword, ...conn }) => conn)
   }
 
   getConnection(id: string): DatabaseConnection | null {
-    const connections = this.getConnections()
-    return connections.find((conn) => conn.id === id) || null
+    const conn = this.loadConnections().find((conn) => conn.id === id)
+    if (!conn) return null
+
+    const { encryptedPassword, ...rest } = conn
+    return { ...rest, password: this.decrypt(encryptedPassword) }
   }
 
   deleteConnection(id: string): boolean {
@@ -248,7 +238,7 @@ class SecureStorage {
         encryptedData[key] = this.encrypt(value)
       }
 
-      writeFileSync(path, JSON.stringify(encryptedData, null, 2), 'utf8')
+      writeFileSync(path, JSON.stringify(encryptedData, null, 2), PRIVATE_FILE)
     } catch (error) {
       console.error('Error saving generic storage:', error)
       throw error

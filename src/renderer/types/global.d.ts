@@ -1,10 +1,8 @@
-import type { ElectronAPI } from '@electron-toolkit/preload'
 import type { AIProvider } from '../contexts/ChatContext'
 import type { QueryExecutionResult, TableFilter } from './tabs'
 
 declare global {
   interface Window {
-    electron: ElectronAPI
     api: {
       database: {
         connect: (
