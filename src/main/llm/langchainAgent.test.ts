@@ -40,6 +40,7 @@ class ScriptedModel extends FakeStreamingChatModel {
 
 const database = {
   isConnected: () => true,
+  getConnectionInfo: () => ({ type: 'postgresql' }),
   getDatabases: async () => ({ success: true, databases: ['shop'] }),
   getTableSchema: vi.fn()
 }
