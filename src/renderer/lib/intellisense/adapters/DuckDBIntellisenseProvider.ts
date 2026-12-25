@@ -1,6 +1,6 @@
-import { StandardIntellisenseProvider } from '../StandardIntellisenseProvider'
+import { IntellisenseProvider } from '../IntellisenseProvider'
 
-export class DuckDBIntellisenseProvider extends StandardIntellisenseProvider {
+export class DuckDBIntellisenseProvider extends IntellisenseProvider {
   getDatabaseSpecificKeywords(): string[] {
     return [
       'ANTI JOIN',
@@ -55,5 +55,10 @@ export class DuckDBIntellisenseProvider extends StandardIntellisenseProvider {
       'TRY_CAST',
       'UNNEST'
     ]
+  }
+
+  formatIdentifier(identifier: string): string {
+    if (/^[A-Za-z_]\w*$/.test(identifier)) return identifier
+    return `"${identifier.replace(/"/g, '""')}"`
   }
 }

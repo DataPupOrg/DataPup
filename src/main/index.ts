@@ -91,7 +91,6 @@ function describeAddress({ host, port }: { host: string; port: number }): string
 // IPC handlers for database operations
 ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
   try {
-    console.log('Testing connection with config:', connectionConfig)
     const result = await databaseManager.testConnection(connectionConfig as DatabaseConfig)
     return result
   } catch (error) {
@@ -106,11 +105,8 @@ ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
 
 ipcMain.handle('db:connect', async (_, connectionConfig) => {
   try {
-    console.log('Main process received connection config:', connectionConfig)
-    console.log('Secure flag in config:', connectionConfig.secure)
-
     // Generate a unique ID for the connection
-    const connectionId = `conn_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+    const connectionId = `conn_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
 
     // Create connection object
     const connection: DatabaseConnection = {
@@ -181,53 +177,39 @@ ipcMain.handle('db:disconnect', async (_, connectionId?: string) => {
   }
 })
 
+function recordQuery(
+  connectionId: string,
+  query: string,
+  startTime: number,
+  result: { success: boolean; data?: any[]; error?: string }
+): void {
+  const connectionInfo = databaseManager.getConnectionInfo(connectionId)
+  if (!connectionInfo) return
+
+  const savedConnection = secureStorage.getConnection(connectionId)
+  queryHistoryService.addQueryToHistory({
+    connectionId,
+    connectionType: connectionInfo.type,
+    connectionName: savedConnection?.name || describeAddress(connectionInfo),
+    query,
+    executionTime: Date.now() - startTime,
+    rowCount: result.data?.length,
+    success: result.success,
+    errorMessage: result.error
+  })
+}
+
 ipcMain.handle('db:query', async (_, connectionId: string, query: string, sessionId?: string) => {
   const startTime = Date.now()
+  const result = await databaseManager.query(connectionId, query, sessionId)
+
   try {
-    const result = await databaseManager.query(connectionId, query, sessionId)
-
-    // Get connection info for history
-    const connectionInfo = databaseManager.getConnectionInfo(connectionId)
-    if (connectionInfo) {
-      const savedConnection = secureStorage.getConnection(connectionId)
-      queryHistoryService.addQueryToHistory({
-        connectionId,
-        connectionType: connectionInfo.type || 'unknown',
-        connectionName: savedConnection?.name || describeAddress(connectionInfo),
-        query,
-        executionTime: Date.now() - startTime,
-        rowCount: result.data?.length,
-        success: result.success,
-        errorMessage: result.error
-      })
-    }
-
-    return result
+    recordQuery(connectionId, query, startTime, result)
   } catch (error) {
-    console.error('Query execution error:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-
-    // Also log failed queries
-    const connectionInfo = databaseManager.getConnectionInfo(connectionId)
-    if (connectionInfo) {
-      const savedConnection = secureStorage.getConnection(connectionId)
-      queryHistoryService.addQueryToHistory({
-        connectionId,
-        connectionType: connectionInfo.type || 'unknown',
-        connectionName: savedConnection?.name || describeAddress(connectionInfo),
-        query,
-        executionTime: Date.now() - startTime,
-        success: false,
-        errorMessage
-      })
-    }
-
-    return {
-      success: false,
-      message: 'Query execution failed',
-      error: errorMessage
-    }
+    console.error('Error recording query history:', error)
   }
+
+  return result
 })
 
 ipcMain.handle(
@@ -458,9 +440,7 @@ ipcMain.handle('db:getConnectionInfo', async (_, connectionId: string) => {
 // IPC handler for AI processing
 ipcMain.handle('ai:process', async (_, request) => {
   try {
-    console.log('Processing AI query:', request.query)
     const result = await aiAgent.processQuery(request)
-    console.log('AI query result:', result)
     return result
   } catch (error) {
     console.error('AI query error:', error)

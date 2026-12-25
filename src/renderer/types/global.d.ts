@@ -1,5 +1,10 @@
+import type { ElectronAPI } from '@electron-toolkit/preload'
+import type { AIProvider } from '../contexts/ChatContext'
+import type { QueryExecutionResult, TableFilter } from './tabs'
+
 declare global {
   interface Window {
+    electron: ElectronAPI
     api: {
       database: {
         connect: (
@@ -15,35 +20,19 @@ declare global {
           connectionId: string,
           sql: string,
           sessionId?: string
-        ) => Promise<{ success: boolean; data?: any[]; message: string; error?: string }>
+        ) => Promise<QueryExecutionResult>
         queryTable: (
           connectionId: string,
           options: {
             database: string
             table: string
-            filters?: Array<{
-              column: string
-              operator:
-                | '='
-                | '!='
-                | '>'
-                | '<'
-                | '>='
-                | '<='
-                | 'LIKE'
-                | 'NOT LIKE'
-                | 'IN'
-                | 'NOT IN'
-                | 'IS NULL'
-                | 'IS NOT NULL'
-              value?: string | string[] | number | number[]
-            }>
+            filters?: Array<Pick<TableFilter, 'column' | 'operator' | 'value'>>
             orderBy?: Array<{ column: string; direction: 'asc' | 'desc' }>
             limit?: number
             offset?: number
           },
           sessionId?: string
-        ) => Promise<{ success: boolean; data?: any[]; message: string; error?: string }>
+        ) => Promise<QueryExecutionResult>
         cancelQuery: (
           connectionId: string,
           queryId: string
@@ -245,5 +234,3 @@ declare global {
     }
   }
 }
-
-export {}

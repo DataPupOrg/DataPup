@@ -1,6 +1,6 @@
-import { StandardIntellisenseProvider } from '../StandardIntellisenseProvider'
+import { IntellisenseProvider } from '../IntellisenseProvider'
 
-export class SQLiteIntellisenseProvider extends StandardIntellisenseProvider {
+export class SQLiteIntellisenseProvider extends IntellisenseProvider {
   getDatabaseSpecificKeywords(): string[] {
     return [
       'ATTACH DATABASE',
@@ -54,5 +54,10 @@ export class SQLiteIntellisenseProvider extends StandardIntellisenseProvider {
       'UNIXEPOCH',
       'UPPER'
     ]
+  }
+
+  formatIdentifier(identifier: string): string {
+    if (/^[A-Za-z_]\w*$/.test(identifier)) return identifier
+    return `"${identifier.replace(/"/g, '""')}"`
   }
 }

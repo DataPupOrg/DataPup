@@ -29,17 +29,12 @@ const DEFAULT_LIMIT = 100
 
 interface QueryWorkspaceProps {
   connectionId: string
-  connectionName?: string
   onOpenTableTab?: (database: string, tableName: string) => void
   onRegisterNewTabHandler?: (handler: () => void) => void
 }
 
 export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
-  ({
-  connectionId,
-  onOpenTableTab,
-  onRegisterNewTabHandler
-}, ref) => {
+  ({ connectionId, onOpenTableTab, onRegisterNewTabHandler }, ref) => {
     const [tabs, setTabs] = useState<Tab[]>([
       {
         id: '1',
@@ -96,18 +91,18 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
         }
       })
 
-    editor.addAction({
-      id: 'new-query-tab',
-      label: 'New Query Tab',
-      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyN],
-      contextMenuGroupId: 'navigation',
-      contextMenuOrder: 1.6,
-      run: () => {
-        if (newTabRef.current) {
-          newTabRef.current()
+      editor.addAction({
+        id: 'new-query-tab',
+        label: 'New Query Tab',
+        keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyN],
+        contextMenuGroupId: 'navigation',
+        contextMenuOrder: 1.6,
+        run: () => {
+          if (newTabRef.current) {
+            newTabRef.current()
+          }
         }
-      }
-    })
+      })
     }, [])
 
     // Tab management functions
@@ -184,17 +179,17 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
       }
     }, [openTableTab, onOpenTableTab])
 
-  // Update the ref whenever handleNewTab changes
-  useEffect(() => {
-    newTabRef.current = handleNewTab
-  }, [handleNewTab])
+    // Update the ref whenever handleNewTab changes
+    useEffect(() => {
+      newTabRef.current = handleNewTab
+    }, [handleNewTab])
 
-  // Register the new tab handler with parent component
-  useEffect(() => {
-    if (onRegisterNewTabHandler) {
-      onRegisterNewTabHandler(handleNewTab)
-    }
-  }, [handleNewTab, onRegisterNewTabHandler])
+    // Register the new tab handler with parent component
+    useEffect(() => {
+      if (onRegisterNewTabHandler) {
+        onRegisterNewTabHandler(handleNewTab)
+      }
+    }, [handleNewTab, onRegisterNewTabHandler])
 
     const executeQuery = useCallback(
       async (queryToExecute: string, forceUnlimited = false) => {
@@ -281,8 +276,6 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
         if (result.success) {
           // Update the tab to indicate it's saved
           handleUpdateTabContent(activeTab.id, { isDirty: false })
-          // Show a subtle notification or just log
-          console.log('Query saved successfully as:', name)
         }
       } catch (error) {
         console.error('Failed to save query:', error)
@@ -628,3 +621,5 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
     )
   }
 )
+
+QueryWorkspace.displayName = 'QueryWorkspace'
