@@ -63,14 +63,6 @@ export function addLimitToQuery(query: string, limit: number): string {
   return `${query.slice(0, end).trim()} LIMIT ${limit}`
 }
 
-export function getLimitFromQuery(query: string): number | null {
-  const limitMatch = maskCommentsAndStrings(query).match(/\bLIMIT\s+(\d+)/i)
-  if (limitMatch && limitMatch[1]) {
-    return parseInt(limitMatch[1], 10)
-  }
-  return null
-}
-
 /**
  * Heuristic estimate of whether a query might return a large result set.
  */

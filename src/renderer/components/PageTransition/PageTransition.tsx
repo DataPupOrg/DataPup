@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence, type Variants } from 'framer-motion'
 import { ReactNode } from 'react'
 
 interface PageTransitionProps {
@@ -6,7 +6,7 @@ interface PageTransitionProps {
   transitionKey: string
 }
 
-const pageVariants = {
+const pageVariants: Variants = {
   initial: {
     opacity: 0,
     scale: 0.98,

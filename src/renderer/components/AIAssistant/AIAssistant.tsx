@@ -46,7 +46,7 @@ export function AIAssistant({ context, onExecuteQuery, onClose }: AIAssistantPro
     const userInput = inputValue.trim()
     setInputValue('')
 
-    await sendMessage(userInput, context, onExecuteQuery)
+    await sendMessage(userInput, context)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
