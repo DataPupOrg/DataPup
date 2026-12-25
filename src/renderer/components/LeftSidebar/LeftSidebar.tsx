@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Box, Flex } from '@radix-ui/themes'
-import { Button } from '../ui'
 import { DatabaseExplorer } from '../DatabaseExplorer/DatabaseExplorer'
 import { AIAssistant } from '../AIAssistant'
 import { QueryHistoryPanel } from '../QueryHistoryPanel'
@@ -17,7 +16,6 @@ type ViewType = 'explorer' | 'ai' | 'history' | 'saved'
 
 interface LeftSidebarProps {
   connectionId: string
-  connectionName: string
   onTableDoubleClick?: (database: string, tableName: string) => void
   onSelectQuery?: (query: string, name?: string) => void
   onRunQuery?: (query: string) => void
@@ -26,7 +24,6 @@ interface LeftSidebarProps {
 
 export function LeftSidebar({
   connectionId,
-  connectionName,
   onTableDoubleClick,
   onSelectQuery,
   onRunQuery,
@@ -63,11 +60,7 @@ export function LeftSidebar({
       {/* Content area */}
       <Box className="sidebar-content" style={{ flex: 1, overflow: 'hidden' }}>
         {activeView === 'explorer' && (
-          <DatabaseExplorer
-            connectionId={connectionId}
-            connectionName={connectionName}
-            onTableDoubleClick={onTableDoubleClick}
-          />
+          <DatabaseExplorer connectionId={connectionId} onTableDoubleClick={onTableDoubleClick} />
         )}
         {activeView === 'ai' && (
           <AIAssistant context={{ connectionId }} onExecuteQuery={onExecuteQueryFromAI} />

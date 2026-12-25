@@ -33,7 +33,7 @@ data-pup/
 │       │   ├── ActiveConnectionLayout/ # Main connected view
 │       │   ├── ConnectionCard/     # Connection display cards
 │       │   ├── DatabaseExplorer/   # Database tree view
-│       │   ├── QueryHistory/       # Query history panel
+│       │   ├── QueryHistoryPanel/  # Query history panel
 │       │   ├── QueryTabs/          # Tab management
 │       │   ├── QueryWorkspace/     # Query workspace container
 │       │   ├── TableView/          # Results table view

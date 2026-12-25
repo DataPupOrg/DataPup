@@ -29,7 +29,6 @@ const DEFAULT_LIMIT = 100
 
 interface QueryWorkspaceProps {
   connectionId: string
-  connectionName?: string
   onOpenTableTab?: (database: string, tableName: string) => void
   onRegisterNewTabHandler?: (handler: () => void) => void
 }
@@ -277,7 +276,6 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
         if (result.success) {
           // Update the tab to indicate it's saved
           handleUpdateTabContent(activeTab.id, { isDirty: false })
-          // Show a subtle notification or just log
         }
       } catch (error) {
         console.error('Failed to save query:', error)

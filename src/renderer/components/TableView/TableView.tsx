@@ -8,14 +8,12 @@ import {
   TextField,
   Table,
   Badge,
-  Checkbox,
   DropdownMenu,
   ContextMenu,
   Dialog
 } from '@radix-ui/themes'
 import {
   PlusCircledIcon,
-  TrashIcon,
   DownloadIcon,
   CheckIcon,
   ChevronUpIcon,
@@ -479,67 +477,6 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       alert(
         'Failed to apply changes: ' + (error instanceof Error ? error.message : 'Unknown error')
       )
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const handleDelete = async () => {
-    if (selectedRows.size === 0 || !result?.data) return
-
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete ${selectedRows.size} row(s)?`
-    )
-    if (!confirmDelete) return
-
-    try {
-      setIsLoading(true)
-
-      // Get primary key information for the table
-      const schemaResult = await window.api.database.getTableFullSchema(
-        connectionId,
-        tableName,
-        database
-      )
-
-      if (!schemaResult.success || !schemaResult.schema) {
-        alert('Failed to get table schema for delete operation')
-        return
-      }
-
-      const primaryKeys = schemaResult.schema.primaryKeys
-      if (primaryKeys.length === 0) {
-        alert('Cannot delete: Table has no primary keys defined')
-        return
-      }
-
-      // Delete each selected row
-      const deletePromises = Array.from(selectedRows).map(async (rowIndex) => {
-        const row = result.data![rowIndex]
-        const primaryKeyValues: Record<string, any> = {}
-
-        primaryKeys.forEach((pk) => {
-          primaryKeyValues[pk] = row[pk]
-        })
-
-        return window.api.database.deleteRow(connectionId, tableName, primaryKeyValues, database)
-      })
-
-      const results = await Promise.all(deletePromises)
-      const failedDeletes = results.filter((r) => !r.success)
-
-      if (failedDeletes.length > 0) {
-        alert(`Failed to delete ${failedDeletes.length} row(s)`)
-      } else {
-        // Clear selection after successful delete
-        setSelectedRows(new Set())
-      }
-
-      // Refresh the table data
-      await executeQuery()
-    } catch (error) {
-      console.error('Error deleting rows:', error)
-      alert('Failed to delete rows: ' + (error instanceof Error ? error.message : 'Unknown error'))
     } finally {
       setIsLoading(false)
     }

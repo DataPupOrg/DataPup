@@ -302,10 +302,6 @@ class DatabaseManager {
     return info ? { type: this.activeConnection.type, ...info } : null
   }
 
-  getActiveConnection(): string | null {
-    return this.activeConnection ? this.activeConnection.id : null
-  }
-
   getAllConnections(): string[] {
     const allConnections: string[] = []
 

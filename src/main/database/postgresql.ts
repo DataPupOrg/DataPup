@@ -188,25 +188,6 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
   }
 
-  private mapPostgreSQLType(typeId: number): string {
-    // Map PostgreSQL OID types to readable names
-    const typeMap: { [key: number]: string } = {
-      16: 'boolean',
-      17: 'bytea',
-      20: 'bigint',
-      21: 'smallint',
-      23: 'integer',
-      25: 'text',
-      700: 'real',
-      701: 'double precision',
-      1082: 'date',
-      1114: 'timestamp',
-      1184: 'timestamptz',
-      1700: 'numeric'
-    }
-    return typeMap[typeId] || 'unknown'
-  }
-
   async getDatabases(
     connectionId: string
   ): Promise<{ success: boolean; databases?: string[]; message: string }> {

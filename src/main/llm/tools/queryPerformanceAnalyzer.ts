@@ -225,26 +225,4 @@ export class QueryPerformanceAnalyzer {
 
     return metrics
   }
-
-  /**
-   * Gets current database-specific EXPLAIN command configurations
-   * @returns DatabaseExplainConfig object with EXPLAIN syntax for each database type
-   * @example
-   * const configs = analyzer.getExplainConfigs();
-   * console.log(configs.postgresql); // "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)"
-   */
-  getExplainConfigs(): DatabaseExplainConfig {
-    return { ...this.explainConfigs }
-  }
-
-  /**
-   * Updates EXPLAIN command configuration for a specific database type
-   * @param databaseType - Database type key (postgresql, mysql, clickhouse, default)
-   * @param config - New EXPLAIN command configuration string
-   * @example
-   * analyzer.updateExplainConfig('postgresql', 'EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON)');
-   */
-  updateExplainConfig(databaseType: keyof DatabaseExplainConfig, config: string): void {
-    this.explainConfigs[databaseType] = config
-  }
 }

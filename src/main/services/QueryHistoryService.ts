@@ -386,16 +386,6 @@ class QueryHistoryService {
     }
   }
 
-  // Cleanup old entries (optional retention policy)
-  cleanupOldEntries(daysToKeep: number = 30): number {
-    const cutoffDate = new Date()
-    cutoffDate.setDate(cutoffDate.getDate() - daysToKeep)
-
-    const stmt = this.db.prepare('DELETE FROM query_history WHERE created_at < ?')
-    const result = stmt.run(cutoffDate.toISOString())
-    return result.changes
-  }
-
   close(): void {
     this.db.close()
   }
