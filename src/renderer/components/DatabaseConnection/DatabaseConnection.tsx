@@ -1,29 +1,32 @@
-import { useState, useEffect } from 'react'
-import { Button, Label, Dialog, Flex, Select, Text, Card } from '../ui'
-import { TextField, Checkbox } from '@radix-ui/themes'
+import { useState, useEffect, type FormEvent } from 'react'
+import { Button, Checkbox, TextField } from '@radix-ui/themes'
+import { Label, Flex, Select, Text, Card } from '../ui'
 import { getDatabaseType } from '../../lib/databaseTypes'
+import { describeConnectionProblem, type ConnectionProblem } from '../../lib/connectionProblem'
+import type { Connection } from '../../types/connection'
+import { ProblemCallout } from '../StartScreen'
 import { ConnectionFields } from './ConnectionFields'
 import './DatabaseConnection.css'
 
 interface DatabaseConnectionProps {
-  onConnectionSuccess?: (connection: any) => void
-  onCancel?: () => void
-  inline?: boolean
-  editingConnection?: any
+  editingConnection: Connection | null
+  onConnected: (connection: Connection, isSaved: boolean) => void
+  onUpdated: (connection: Connection) => void
+  onCancel: () => void
 }
 
 export function DatabaseConnection({
-  onConnectionSuccess,
-  onCancel,
-  inline = false,
-  editingConnection
+  editingConnection,
+  onConnected,
+  onUpdated,
+  onCancel
 }: DatabaseConnectionProps) {
-  const [open, setOpen] = useState(false)
   const [dbType, setDbType] = useState('clickhouse')
   const [saveConnection, setSaveConnection] = useState(true)
   const [isConnecting, setIsConnecting] = useState(false)
   const [isTesting, setIsTesting] = useState(false)
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null)
+  const [hasTested, setHasTested] = useState(false)
+  const [problem, setProblem] = useState<ConnectionProblem | null>(null)
   const [supportedTypes, setSupportedTypes] = useState<string[]>(['clickhouse'])
   const [connectionData, setConnectionData] = useState({
     label: '',
@@ -66,124 +69,91 @@ export function DatabaseConnection({
     loadSupportedTypes()
   }, [])
 
+  const port = parseInt(connectionData.port) || 0
+  const isBusy = isConnecting || isTesting
+
+  const clearResult = () => {
+    setHasTested(false)
+    setProblem(null)
+  }
+
+  const showFailure = (reason: string) =>
+    setProblem(describeConnectionProblem(reason, { type: dbType, ...connectionData, port }))
+
   const handleTestConnection = async () => {
+    clearResult()
+    setIsTesting(true)
     try {
-      setIsTesting(true)
-      setTestResult(null)
+      const testConfig = { type: dbType, ...connectionData, port }
 
-      let testConfig = {
-        type: dbType,
-        ...connectionData,
-        port: parseInt(connectionData.port) || 0
-      }
-
-      // If editing and password is empty, get the original password from storage
+      // The form never shows the saved password, so an empty field means it is unchanged
       if (editingConnection && !connectionData.password) {
-        const fullConnectionResult = await window.api.connections.getById(editingConnection.id)
-        if (fullConnectionResult.success && fullConnectionResult.connection) {
-          testConfig.password = fullConnectionResult.connection.password
-        }
+        const saved = await window.api.connections.getById(editingConnection.id)
+        testConfig.password = saved.connection?.password ?? ''
       }
 
       const result = await window.api.database.testConnection(testConfig)
-
-      setTestResult({
-        success: result.success,
-        message: result.message || (result.success ? 'Connection successful!' : 'Connection failed')
-      })
+      if (result.success) setHasTested(true)
+      else showFailure(result.error || result.message)
     } catch (error) {
-      console.error('Test connection error:', error)
-      setTestResult({
-        success: false,
-        message: 'Test connection error occurred'
-      })
+      showFailure(error instanceof Error ? error.message : 'Unknown error')
     } finally {
       setIsTesting(false)
     }
   }
 
-  const handleConnect = async () => {
+  const updateConnection = async (connection: Connection) => {
+    const { label, password, ...fields } = connectionData
+    const changes = { ...fields, name: label || connection.name, type: dbType, port }
+    const result = await window.api.connections.update(connection.id, {
+      ...changes,
+      password: password || undefined
+    })
+    if (result.success) onUpdated({ ...connection, ...changes })
+    else {
+      setProblem({
+        title: "I couldn't save the changes",
+        detail: result.message || 'Try again.'
+      })
+    }
+  }
+
+  const openConnection = async () => {
+    const address = getDatabaseType(dbType).fileExtensions
+      ? connectionData.database.split(/[\\/]/).pop()
+      : `${connectionData.host}:${connectionData.port}`
+    const { label, password, ...fields } = connectionData
+    const name = label || `${dbType} - ${address}`
+
+    const result = await window.api.database.connect({
+      type: dbType,
+      ...fields,
+      password,
+      label: name,
+      port,
+      saveConnection
+    })
+
+    if (result.success && result.connectionId) {
+      const createdAt = new Date().toISOString()
+      onConnected(
+        { id: result.connectionId, name, type: dbType, ...fields, port, createdAt },
+        saveConnection
+      )
+    } else {
+      showFailure(result.error || result.message)
+    }
+  }
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (isBusy) return
+    clearResult()
+    setIsConnecting(true)
     try {
-      setIsConnecting(true)
-
-      if (editingConnection) {
-        // Handle editing existing connection
-        const updateResult = await window.api.connections.update(editingConnection.id, {
-          name: connectionData.label,
-          type: dbType,
-          host: connectionData.host,
-          port: parseInt(connectionData.port) || 0,
-          database: connectionData.database,
-          username: connectionData.username,
-          password: connectionData.password || undefined, // Only update if password is provided
-          secure: connectionData.secure,
-          readonly: connectionData.readonly
-        })
-
-        if (updateResult.success) {
-          resetForm()
-          // Notify parent component with updated connection
-          if (onConnectionSuccess) {
-            const updatedConnection = {
-              ...editingConnection,
-              name: connectionData.label,
-              type: dbType,
-              host: connectionData.host,
-              port: parseInt(connectionData.port) || 0,
-              database: connectionData.database,
-              username: connectionData.username,
-              secure: connectionData.secure,
-              readonly: connectionData.readonly
-            }
-            onConnectionSuccess(updatedConnection)
-          }
-        } else {
-          console.error('Update failed:', updateResult.message)
-          alert(`Update failed: ${updateResult.message}`)
-        }
-      } else {
-        // Handle new connection
-        const address = getDatabaseType(dbType).fileExtensions
-          ? connectionData.database.split(/[\\/]/).pop()
-          : `${connectionData.host}:${connectionData.port}`
-        const connectionName = connectionData.label || `${dbType} - ${address}`
-        const result = await window.api.database.connect({
-          type: dbType,
-          ...connectionData,
-          label: connectionName,
-          port: parseInt(connectionData.port) || 0,
-          saveConnection
-        })
-
-        if (result.success) {
-          resetForm()
-          // Notify parent component
-          if (onConnectionSuccess && result.connectionId) {
-            // Create a connection object for the parent component
-            const connection = {
-              id: result.connectionId,
-              name: connectionName,
-              type: dbType,
-              host: connectionData.host,
-              port: parseInt(connectionData.port) || 0,
-              database: connectionData.database,
-              username: connectionData.username,
-              secure: connectionData.secure,
-              createdAt: new Date().toISOString()
-            }
-            // Only call onConnectionSuccess if the connection should be saved
-            if (saveConnection) {
-              onConnectionSuccess(connection)
-            }
-          }
-        } else {
-          console.error('Connection failed:', result.message)
-          alert(`Connection failed: ${result.message}`)
-        }
-      }
+      await (editingConnection ? updateConnection(editingConnection) : openConnection())
     } catch (error) {
-      console.error('Connection error:', error)
-      alert('Connection error occurred')
+      showFailure(error instanceof Error ? error.message : 'Unknown error')
     } finally {
       setIsConnecting(false)
     }
@@ -191,40 +161,13 @@ export function DatabaseConnection({
 
   const handleDbTypeChange = (type: string) => {
     setDbType(type)
-    setTestResult(null)
+    clearResult()
     setConnectionData((prev) => ({ ...prev, ...getDatabaseType(type).defaults, secure: false }))
   }
 
-  const resetForm = () => {
-    setConnectionData({
-      label: '',
-      ...getDatabaseType('clickhouse').defaults,
-      password: '',
-      secure: false,
-      readonly: false
-    })
-    setDbType('clickhouse')
-    setSaveConnection(true)
-    setTestResult(null)
-  }
-
-  const handleCancel = () => {
-    resetForm()
-    if (inline && onCancel) {
-      onCancel()
-    } else {
-      setOpen(false)
-    }
-  }
-
-  const isElectron = () => {
-    return navigator.userAgent.toLowerCase().includes('electron')
-  }
-
-  // Inline form mode
-  if (inline) {
-    return (
-      <Card className={isElectron() ? 'card-electron' : 'card-web'}>
+  return (
+    <Card size="3">
+      <form onSubmit={handleSubmit}>
         <Flex direction="column" gap="4">
           <Text size="4" weight="medium">
             {editingConnection ? 'Edit Connection' : 'Connect to Database'}
@@ -258,7 +201,10 @@ export function DatabaseConnection({
             <ConnectionFields
               dbType={dbType}
               values={connectionData}
-              onChange={(changes) => setConnectionData((prev) => ({ ...prev, ...changes }))}
+              onChange={(changes) => {
+                clearResult()
+                setConnectionData((prev) => ({ ...prev, ...changes }))
+              }}
               passwordPlaceholder={
                 editingConnection ? 'Leave blank to keep the current password' : 'password'
               }
@@ -293,155 +239,32 @@ export function DatabaseConnection({
             )}
           </Flex>
 
-          {testResult && (
-            <Text size="2" color={testResult.success ? 'green' : 'red'}>
-              {testResult.message}
+          {problem && <ProblemCallout problem={problem} />}
+          {hasTested && (
+            <Text size="2" color="green" role="status">
+              Connection works
             </Text>
           )}
 
           <Flex gap="3" justify="end">
             <Button
+              type="button"
               variant="outline"
               onClick={handleTestConnection}
-              disabled={isConnecting || isTesting}
+              loading={isTesting}
+              disabled={isBusy}
             >
-              {isTesting ? 'Testing...' : 'Test Connection'}
+              Test Connection
             </Button>
-            <Button
-              variant="soft"
-              color="gray"
-              onClick={handleCancel}
-              disabled={isConnecting || isTesting}
-            >
+            <Button type="button" variant="soft" color="gray" onClick={onCancel} disabled={isBusy}>
               Cancel
             </Button>
-            <Button onClick={handleConnect} disabled={isConnecting || isTesting}>
-              {isConnecting
-                ? editingConnection
-                  ? 'Updating...'
-                  : 'Connecting...'
-                : editingConnection
-                  ? 'Update'
-                  : 'Connect'}
+            <Button type="submit" loading={isConnecting} disabled={isBusy}>
+              {editingConnection ? 'Update' : 'Connect'}
             </Button>
           </Flex>
         </Flex>
-      </Card>
-    )
-  }
-
-  // Dialog mode (original behavior)
-  return (
-    <>
-      <Button size="1" onClick={() => setOpen(true)}>
-        {editingConnection ? 'Edit Connection' : 'Connect to Database'}
-      </Button>
-
-      <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog.Content maxWidth="450px">
-          <Dialog.Title>
-            {editingConnection ? 'Edit Connection' : 'Connect to Database'}
-          </Dialog.Title>
-          <Dialog.Description size="2" mb="4">
-            {editingConnection
-              ? 'Update your database connection details'
-              : 'Enter your database connection details'}
-          </Dialog.Description>
-
-          <Flex direction="column" gap="3">
-            <Flex direction="column" gap="1">
-              <Label htmlFor="label">Label</Label>
-              <TextField.Root
-                id="label"
-                value={connectionData.label}
-                onChange={(e) => setConnectionData({ ...connectionData, label: e.target.value })}
-                placeholder="My Database Connection"
-              />
-            </Flex>
-
-            <Flex direction="column" gap="1">
-              <Label htmlFor="db-type">Database Type</Label>
-              <Select.Root value={dbType} onValueChange={handleDbTypeChange}>
-                <Select.Trigger id="db-type" className="full-width" />
-                <Select.Content>
-                  {supportedTypes.map((type) => (
-                    <Select.Item key={type} value={type}>
-                      {getDatabaseType(type).label}
-                    </Select.Item>
-                  ))}
-                </Select.Content>
-              </Select.Root>
-            </Flex>
-
-            <ConnectionFields
-              dbType={dbType}
-              values={connectionData}
-              onChange={(changes) => setConnectionData((prev) => ({ ...prev, ...changes }))}
-              passwordPlaceholder={
-                editingConnection ? 'Leave blank to keep the current password' : 'password'
-              }
-            />
-          </Flex>
-
-          <Flex direction="column" gap="3" mt="4">
-            <Flex align="center" gap="2">
-              <Checkbox
-                id="readonly-connection-dialog"
-                checked={connectionData.readonly}
-                onCheckedChange={(checked) =>
-                  setConnectionData({ ...connectionData, readonly: checked as boolean })
-                }
-              />
-              <Label htmlFor="readonly-connection-dialog" size="2">
-                Read-only connection (only SELECT queries allowed)
-              </Label>
-            </Flex>
-
-            {!editingConnection && (
-              <Flex align="center" gap="2">
-                <Checkbox
-                  id="save-connection-dialog"
-                  checked={saveConnection}
-                  onCheckedChange={(checked) => setSaveConnection(checked as boolean)}
-                />
-                <Label htmlFor="save-connection-dialog" size="2">
-                  Save this connection for future use
-                </Label>
-              </Flex>
-            )}
-          </Flex>
-
-          {testResult && (
-            <Text size="2" color={testResult.success ? 'green' : 'red'} mt="2">
-              {testResult.message}
-            </Text>
-          )}
-
-          <Flex gap="3" mt="4" justify="end">
-            <Button
-              variant="outline"
-              onClick={handleTestConnection}
-              disabled={isConnecting || isTesting}
-            >
-              {isTesting ? 'Testing...' : 'Test Connection'}
-            </Button>
-            <Dialog.Close>
-              <Button variant="soft" color="gray" disabled={isConnecting || isTesting}>
-                Cancel
-              </Button>
-            </Dialog.Close>
-            <Button onClick={handleConnect} disabled={isConnecting || isTesting}>
-              {isConnecting
-                ? editingConnection
-                  ? 'Updating...'
-                  : 'Connecting...'
-                : editingConnection
-                  ? 'Update'
-                  : 'Connect'}
-            </Button>
-          </Flex>
-        </Dialog.Content>
-      </Dialog.Root>
-    </>
+      </form>
+    </Card>
   )
 }

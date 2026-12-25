@@ -1,4 +1,5 @@
 import { BaseDatabaseManager } from './base'
+import { errorMessage } from './errors'
 import {
   DatabaseConfig,
   ConnectionResult,
@@ -109,10 +110,11 @@ class MySQLManager extends BaseDatabaseManager {
         success: true,
         message: `Connected to MySQL database: ${config.database}`
       }
-    } catch (error: any) {
+    } catch (error) {
       return {
         success: false,
-        message: `Failed to connect to MySQL: ${error.message}`
+        message: `Failed to connect to MySQL: ${errorMessage(error)}`,
+        error: errorMessage(error)
       }
     }
   }

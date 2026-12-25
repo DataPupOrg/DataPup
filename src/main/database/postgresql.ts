@@ -1,4 +1,5 @@
 import { BaseDatabaseManager } from './base'
+import { errorMessage } from './errors'
 import {
   DatabaseConfig,
   ConnectionResult,
@@ -105,10 +106,11 @@ class PostgreSQLManager extends BaseDatabaseManager {
         success: true,
         message: `Connected to PostgreSQL database: ${config.database}`
       }
-    } catch (error: any) {
+    } catch (error) {
       return {
         success: false,
-        message: `Failed to connect to PostgreSQL: ${error.message}`
+        message: `Failed to connect to PostgreSQL: ${errorMessage(error)}`,
+        error: errorMessage(error)
       }
     }
   }

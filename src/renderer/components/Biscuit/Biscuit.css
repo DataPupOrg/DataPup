@@ -1,0 +1,5 @@
+/* A raised ear may reach above the box, but the body stays cut off at the bottom. */
+.biscuit {
+  overflow: visible;
+  clip-path: inset(-10% -10% 0);
+}

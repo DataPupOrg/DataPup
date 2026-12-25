@@ -1,183 +1,134 @@
 import { useState, useEffect } from 'react'
 import { MainPanel } from './components/Layout/MainPanel'
 import { PageTransition } from './components/PageTransition'
+import type { ConnectionAttempt } from './components/StartScreen'
+import { describeConnectionProblem } from './lib/connectionProblem'
+import { byLastUsed } from './lib/lastUsed'
+import type { Connection } from './types/connection'
 import './App.css'
 
-interface Connection {
-  id: string
-  name: string
-  type: string
-  host: string
-  port: number
-  database: string
-  username: string
-  secure?: boolean
-  readonly?: boolean
-  createdAt: string
-  lastUsed?: string
-}
+const now = () => new Date().toISOString()
 
 function App() {
   const [activeConnection, setActiveConnection] = useState<Connection | null>(null)
-  const [savedConnections, setSavedConnections] = useState<Connection[]>([])
-  const [isConnectionLoading, setIsConnectionLoading] = useState(false)
-  const [loadingConnectionId, setLoadingConnectionId] = useState<string | null>(null)
+  const [connections, setConnections] = useState<Connection[] | null>(null)
+  const [attempt, setAttempt] = useState<ConnectionAttempt | null>(null)
 
-  // Load saved connections from secure storage on app start
-  useEffect(() => {
-    const loadSavedConnections = async () => {
-      try {
-        const result = await window.api.connections.getAll()
-        if (result.success) {
-          // Filter out duplicate connections based on Label (name)
-          const uniqueConnections = result.connections.reduce(
-            (acc: Connection[], connection: Connection) => {
-              const existingConnection = acc.find((conn) => conn.name === connection.name)
-              if (!existingConnection) {
-                acc.push(connection)
-              } else {
-                // If duplicate found, keep the one with the most recent lastUsed timestamp
-                const existingLastUsed = existingConnection.lastUsed
-                  ? new Date(existingConnection.lastUsed).getTime()
-                  : 0
-                const currentLastUsed = connection.lastUsed
-                  ? new Date(connection.lastUsed).getTime()
-                  : 0
-                if (currentLastUsed > existingLastUsed) {
-                  // Replace the existing connection with the more recent one
-                  const index = acc.findIndex((conn) => conn.name === connection.name)
-                  acc[index] = connection
-                }
-              }
-              return acc
-            },
-            []
+  const loadConnections = async () => {
+    try {
+      const result = await window.api.connections.getAll()
+      const saved: Connection[] = result.success ? result.connections : []
+
+      // When several connections share a name, show the one used last
+      setConnections(
+        [...saved]
+          .sort(byLastUsed)
+          .filter(
+            (connection, index, all) =>
+              all.findIndex(({ name }) => name === connection.name) === index
           )
-
-          setSavedConnections(uniqueConnections)
-        }
-      } catch (error) {
-        console.error('Error loading saved connections:', error)
-      }
+      )
+    } catch (error) {
+      console.error('Error loading saved connections:', error)
+      setConnections([])
     }
+  }
 
-    loadSavedConnections()
+  useEffect(() => {
+    void loadConnections()
   }, [])
 
-  const handleConnectionSelect = async (connection: Connection) => {
+  const updateSaved = (id: string, changes: Partial<Connection>) =>
+    setConnections(
+      (prev) => prev?.map((saved) => (saved.id === id ? { ...saved, ...changes } : saved)) ?? null
+    )
+
+  /** Runs an action with the saved details, and keeps the outcome for the start screen. */
+  const tryConnection = async (
+    connection: Connection,
+    action: ConnectionAttempt['action'],
+    run: (config: any) => Promise<{ success: boolean; message: string; error?: string }>
+  ) => {
+    setAttempt({ connection, action, status: 'running' })
     try {
-      setIsConnectionLoading(true)
-      setLoadingConnectionId(connection.id)
+      const { connection: saved } = await window.api.connections.getById(connection.id)
+      if (!saved) throw new Error('The saved details are missing. Edit the connection to add them.')
 
-      // Retrieve the full connection details including password from secure storage
-      const fullConnectionResult = await window.api.connections.getById(connection.id)
-
-      if (!fullConnectionResult.success || !fullConnectionResult.connection) {
-        console.error('Failed to retrieve connection details')
-        alert('Failed to retrieve connection details. Please try creating a new connection.')
-        return
-      }
-
-      const fullConnection = fullConnectionResult.connection
-
-      // Attempt to connect to the database using the complete saved connection details
-      const result = await window.api.database.connect({
-        type: fullConnection.type,
-        host: fullConnection.host,
-        port: fullConnection.port,
-        database: fullConnection.database,
-        username: fullConnection.username,
-        password: fullConnection.password, // Now we have the actual password
-        secure: fullConnection.secure,
-        readonly: connection.readonly || fullConnection.readonly, // Use the readonly flag from the connection click
-        saveConnection: false // Don't save again since it's already saved
+      const result = await run({
+        ...saved,
+        readonly: connection.readonly || saved.readonly
       })
-
-      if (result.success) {
-        // Update the connection with the new connection ID from the backend
-        const updatedConnection = {
-          ...fullConnection,
-          id: result.connectionId || fullConnection.id
-        }
-
-        setActiveConnection(updatedConnection)
-
-        // Update the lastUsed timestamp
-        await window.api.connections.updateLastUsed(fullConnection.id)
-
-        // Update the local saved connections list
-        setSavedConnections((prev) =>
-          prev.map((conn) =>
-            conn.id === fullConnection.id ? { ...conn, lastUsed: new Date().toISOString() } : conn
-          )
-        )
-      } else {
-        console.error('Connection failed:', result.message)
-        alert(`Connection failed: ${result.message}`)
-      }
+      if (!result.success) throw new Error(result.error || result.message)
+      setAttempt(action === 'test' ? { connection, action, status: 'worked' } : null)
     } catch (error) {
-      console.error('Connection error:', error)
-      alert('Connection error occurred')
-    } finally {
-      setIsConnectionLoading(false) // Hide Loading Screen regardless of success/failure
-      setLoadingConnectionId(null)
+      const reason = error instanceof Error ? error.message : 'Unknown error'
+      const problem = describeConnectionProblem(reason, connection)
+      setAttempt({ connection, action, status: 'failed', problem })
     }
   }
 
-  const handleConnectionDelete = (connectionId: string) => {
-    if (activeConnection?.id === connectionId) {
-      setActiveConnection(null)
-    }
-    setSavedConnections((prev) => prev.filter((conn) => conn.id !== connectionId))
-  }
+  const handleTest = (connection: Connection) =>
+    tryConnection(connection, 'test', (config) => window.api.database.testConnection(config))
 
-  const handleConnectionSuccess = (connection: Connection) => {
-    // Update saved connections (handles both new and updated connections)
-    setSavedConnections((prev) => {
-      const exists = prev.find((conn) => conn.id === connection.id)
-      if (!exists) {
-        // New connection
-        return [...prev, connection]
-      } else {
-        // Updated connection
-        return prev.map((conn) => (conn.id === connection.id ? { ...conn, ...connection } : conn))
+  const handleConnect = (connection: Connection) =>
+    tryConnection(connection, 'connect', async (config) => {
+      const result = await window.api.database.connect({ ...config, saveConnection: false })
+      if (result.success) {
+        setActiveConnection({ ...connection, id: result.connectionId || connection.id })
+        updateSaved(connection.id, { lastUsed: now() })
+        await window.api.connections.updateLastUsed(connection.id)
       }
+      return result
     })
 
-    // Only set as active connection if it's a new connection (not an edit)
-    const isNewConnection = !savedConnections.find((conn) => conn.id === connection.id)
-    if (isNewConnection) {
-      setActiveConnection(connection)
+  const handleDelete = async (connection: Connection) => {
+    const result = await window.api.connections.delete(connection.id)
+    if (result.success) {
+      setAttempt(null)
+      await loadConnections()
+    } else {
+      setAttempt({
+        connection,
+        action: 'connect',
+        status: 'failed',
+        problem: { title: "I couldn't remove this connection", detail: 'Try removing it again.' }
+      })
     }
+  }
+
+  const handleConnected = (connection: Connection, isSaved: boolean) => {
+    if (isSaved) setConnections((prev) => [...(prev ?? []), connection])
+    setAttempt(null)
+    setActiveConnection(connection)
+  }
+
+  const handleUpdated = (connection: Connection) => {
+    updateSaved(connection.id, connection)
+    setAttempt(null)
   }
 
   const handleDisconnect = async () => {
-    if (activeConnection) {
-      try {
-        // Call the disconnect API
-        await window.api.database.disconnect(activeConnection.id)
-        setActiveConnection(null)
-      } catch (error) {
-        console.error('Error disconnecting:', error)
-        // Even if disconnect fails, we should still go back to landing page
-        setActiveConnection(null)
-      }
+    if (!activeConnection) return
+    try {
+      await window.api.database.disconnect(activeConnection.id)
+    } catch (error) {
+      console.error('Error disconnecting:', error)
     }
+    setActiveConnection(null)
   }
 
   return (
     <div className="app-container">
       <PageTransition transitionKey={activeConnection ? 'active-connection' : 'no-connection'}>
         <MainPanel
-          activeConnection={
-            activeConnection ? { id: activeConnection.id, name: activeConnection.name } : undefined
-          }
-          onConnectionSuccess={handleConnectionSuccess}
-          connectionLoading={isConnectionLoading}
-          loadingConnectionId={loadingConnectionId}
-          savedConnections={savedConnections}
-          onConnectionSelect={handleConnectionSelect}
-          onConnectionDelete={handleConnectionDelete}
+          activeConnection={activeConnection}
+          connections={connections}
+          attempt={attempt}
+          onConnect={handleConnect}
+          onTest={handleTest}
+          onDelete={handleDelete}
+          onConnected={handleConnected}
+          onUpdated={handleUpdated}
           onDisconnect={handleDisconnect}
         />
       </PageTransition>
