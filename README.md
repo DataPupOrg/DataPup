@@ -32,7 +32,7 @@ DataPup is an open-source database client designed to make database management i
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22+
 - npm, yarn, or pnpm
 
 ### Getting Started
