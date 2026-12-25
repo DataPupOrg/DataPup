@@ -1,8 +1,8 @@
-import { Monaco } from '@monaco-editor/react'
+import type { languages } from 'monaco-editor'
 
 export interface CompletionItem {
   label: string
-  kind: Monaco.languages.CompletionItemKind
+  kind: languages.CompletionItemKind
   insertText: string
   detail?: string
   documentation?: string
@@ -13,7 +13,7 @@ export interface CompletionItem {
 }
 
 export interface CompletionList {
-  suggestions: Monaco.languages.CompletionItem[]
+  suggestions: languages.CompletionItem[]
 }
 
 export interface Position {
