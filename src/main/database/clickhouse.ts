@@ -8,7 +8,12 @@ import {
   TableSchema,
   ColumnSchema,
   TableQueryOptions,
-  TableFilter
+  TableFilter,
+  UpdateResult,
+  DatabasesResult,
+  TablesResult,
+  TableColumnsResult,
+  TableSchemaResult
 } from './interface'
 
 interface ClickHouseConfig {
@@ -49,17 +54,13 @@ class ClickHouseManager extends BaseDatabaseManager {
 
       // Create ClickHouse client configuration
       const protocol = config.secure ? 'https' : 'http'
-      const url = `${protocol}://${config.username}:${config.password}@${config.host}:${config.port}/${config.database}`
-
       const clientConfig = {
-        url: url,
+        url: `${protocol}://${config.host}:${config.port}`,
+        username: config.username,
+        password: config.password,
+        database: config.database || undefined,
         request_timeout: config.timeout || 30000,
-        // Additional ClickHouse-specific options can be added here
-        // Connection pooling settings
-        keep_alive: {
-          enabled: true,
-          interval: 30000
-        }
+        keep_alive: { enabled: true }
       }
 
       // Create and test the connection
@@ -262,7 +263,7 @@ class ClickHouseManager extends BaseDatabaseManager {
           await connection.client.command({
             query: `KILL QUERY WHERE query_id = '${queryId}'`
           })
-        } catch (killError) {
+        } catch {
           // Ignore errors from KILL QUERY as the query might have already finished
         }
       }
@@ -331,7 +332,7 @@ class ClickHouseManager extends BaseDatabaseManager {
 
         if (countResult.success && countResult.data && countResult.data[0]) {
           result.totalRows = Number(countResult.data[0].total)
-          result.hasMore = offset + (result.data?.length || 0) < result.totalRows
+          result.hasMore = (offset || 0) + (result.data?.length || 0) < result.totalRows
         }
       } catch (error) {
         // If count fails, continue without it
@@ -378,17 +379,15 @@ class ClickHouseManager extends BaseDatabaseManager {
   }
 
   private escapeClickHouseValue(value: any): string {
-    if (value === null || value === undefined) return 'NULL'
-    if (typeof value === 'string') return `'${value.replace(/'/g, "\\'")}'`
-    if (typeof value === 'number') return value.toString()
-    if (typeof value === 'boolean') return value ? '1' : '0'
-    if (value instanceof Date) return `'${value.toISOString()}'`
-    return `'${String(value).replace(/'/g, "\\'")}'`
+    return typeof value === 'boolean' ? (value ? '1' : '0') : this.escapeValue(value)
   }
 
-  async getDatabases(
-    connectionId: string
-  ): Promise<{ success: boolean; databases?: string[]; message: string }> {
+  // ClickHouse treats backslash as an escape character inside string literals
+  protected quoteString(value: string): string {
+    return super.quoteString(value.replace(/\\/g, '\\\\'))
+  }
+
+  async getDatabases(connectionId: string): Promise<DatabasesResult> {
     try {
       const result = await this.query(connectionId, 'SHOW DATABASES')
       if (result.success && result.data) {
@@ -409,27 +408,16 @@ class ClickHouseManager extends BaseDatabaseManager {
     }
   }
 
-  async getTables(
-    connectionId: string,
-    database?: string
-  ): Promise<{ success: boolean; tables?: string[]; message: string }> {
+  async getTables(connectionId: string, database?: string): Promise<TablesResult> {
     try {
-      // For ClickHouse, we need to use the correct syntax
-      let query: string
-      if (database) {
-        query = `SHOW TABLES FROM ${database}`
-      } else {
-        query = 'SHOW TABLES'
-      }
-
+      const query = database ? `SHOW TABLES FROM ${database}` : 'SHOW TABLES'
       const result = await this.query(connectionId, query)
 
       if (result.success && result.data) {
-        const tables = result.data.map((row: any) => {
-          // ClickHouse returns different column names depending on the version
-          const tableName = row.name || row.table || row[0] || Object.values(row)[0]
-          return tableName
-        })
+        // ClickHouse returns different column names depending on the version
+        const tables = result.data.map(
+          (row: any) => row.name || row.table || row[0] || Object.values(row)[0]
+        )
 
         return {
           success: true,
@@ -451,7 +439,7 @@ class ClickHouseManager extends BaseDatabaseManager {
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: any[]; message: string }> {
+  ): Promise<TableColumnsResult> {
     try {
       const fullTableName = database ? `${database}.${tableName}` : tableName
       const result = await this.query(connectionId, `DESCRIBE ${fullTableName}`)
@@ -486,14 +474,10 @@ class ClickHouseManager extends BaseDatabaseManager {
         host: connection.config.host,
         port: connection.config.port,
         database: connection.config.database,
-        type: connection.config.type
+        type: 'clickhouse'
       }
     }
     return null
-  }
-
-  getAllConnections(): string[] {
-    return Array.from(this.connections.keys())
   }
 
   async updateRow(
@@ -502,55 +486,20 @@ class ClickHouseManager extends BaseDatabaseManager {
     primaryKey: Record<string, any>,
     updates: Record<string, any>,
     database?: string
-  ): Promise<QueryResult> {
-    try {
-      const connection = this.connections.get(connectionId)
-      if (!connection || !connection.isConnected) {
-        return this.createQueryResult(false, 'Not connected to ClickHouse')
-      }
+  ): Promise<UpdateResult> {
+    // ClickHouse updates rows through an ALTER TABLE mutation
+    const qualifiedTable = database ? `${database}.${table}` : table
+    const setClauses = this.buildAssignments(updates).join(', ')
+    const whereClauses = this.buildAssignments(primaryKey).join(' AND ')
+    const result = await this.query(
+      connectionId,
+      `ALTER TABLE ${qualifiedTable} UPDATE ${setClauses} WHERE ${whereClauses}`
+    )
+    if (!result.success) return { ...result, affectedRows: 0 }
 
-      // ClickHouse requires ALTER TABLE ... UPDATE syntax
-      const escapeValue = (val: any) => {
-        if (val === null || val === undefined || val === '') return 'NULL'
-        if (typeof val === 'string') return `'${val.replace(/'/g, "''")}'`
-        if (typeof val === 'object') return `'${JSON.stringify(val).replace(/'/g, "''")}'`
-        if (typeof val === 'boolean') return val ? '1' : '0'
-        return val
-      }
-
-      const setClauses = Object.entries(updates).map(([col, val]) => {
-        return `${col} = ${escapeValue(val)}`
-      })
-
-      const whereClauses = Object.entries(primaryKey).map(([col, val]) => {
-        return `${col} = ${escapeValue(val)}`
-      })
-
-      const qualifiedTable = database ? `${database}.${table}` : table
-      const sql = `ALTER TABLE ${qualifiedTable} UPDATE ${setClauses.join(', ')} WHERE ${whereClauses.join(' AND ')}`
-
-      // Execute the ALTER TABLE UPDATE command
-      await connection.client.command({
-        query: sql,
-        session_id: sessionId
-      })
-
-      return this.createQueryResult(
-        true,
-        'Row updated successfully',
-        [],
-        undefined,
-        QueryType.UPDATE,
-        1
-      )
-    } catch (error) {
-      console.error('ClickHouse update error:', error)
-      return this.createQueryResult(
-        false,
-        'Update failed',
-        undefined,
-        error instanceof Error ? error.message : 'Unknown error'
-      )
+    return {
+      ...this.createQueryResult(true, 'Row updated successfully', [], undefined, QueryType.UPDATE),
+      affectedRows: 1
     }
   }
 
@@ -579,7 +528,7 @@ class ClickHouseManager extends BaseDatabaseManager {
       }
 
       return false
-    } catch (error) {
+    } catch {
       // If the query fails, transactions are not supported
       return false
     }
@@ -589,7 +538,7 @@ class ClickHouseManager extends BaseDatabaseManager {
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: TableSchema; message: string }> {
+  ): Promise<TableSchemaResult> {
     try {
       // Get basic schema
       const schemaResult = await this.getTableSchema(connectionId, tableName, database)

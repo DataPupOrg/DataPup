@@ -3,7 +3,6 @@ import {
   DatabaseConfig,
   ConnectionResult,
   QueryResult,
-  QueryType,
   DatabaseCapabilities,
   TableSchema,
   ColumnSchema,
@@ -11,7 +10,11 @@ import {
   TableFilter,
   InsertResult,
   UpdateResult,
-  DeleteResult
+  DeleteResult,
+  DatabasesResult,
+  TablesResult,
+  TableColumnsResult,
+  TableSchemaResult
 } from './interface'
 
 interface PostgreSQLConfig {
@@ -69,16 +72,32 @@ class PostgreSQLManager extends BaseDatabaseManager {
       // Test connection with a simple query
       await client.query('SELECT 1')
 
+      // The server also rejects writes that a query prefix check cannot detect,
+      // such as a CTE that deletes rows
+      if (config.readonly) {
+        await client.query('SET default_transaction_read_only = on')
+      }
+
       // Store connection
       const connection: PostgreSQLConnection = {
         id: connectionId,
-        config: clientConfig,
+        config: {
+          host: config.host,
+          port: clientConfig.port,
+          database: config.database,
+          username: config.username,
+          password: config.password,
+          readonly: config.readonly
+        },
         client,
         isConnected: true,
         lastUsed: new Date()
       }
 
       this.connections.set(connectionId, connection)
+      if (config.readonly) {
+        this.readonlyConnections.add(connectionId)
+      }
 
       return {
         success: true,
@@ -92,18 +111,22 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
   }
 
-  async disconnect(connectionId: string): Promise<void> {
+  async disconnect(connectionId: string): Promise<{ success: boolean; message: string }> {
     const connection = this.connections.get(connectionId)
-    if (connection && connection.client) {
-      try {
-        await connection.client.end()
-        connection.isConnected = false
-      } catch (error) {
-        console.error('Error disconnecting from PostgreSQL:', error)
-      } finally {
-        this.connections.delete(connectionId)
-      }
+    if (!connection) {
+      return { success: true, message: 'No active connection to disconnect' }
     }
+
+    try {
+      await connection.client.end()
+    } catch (error) {
+      console.error('Error closing PostgreSQL connection:', error)
+    } finally {
+      connection.isConnected = false
+      this.connections.delete(connectionId)
+      this.readonlyConnections.delete(connectionId)
+    }
+    return { success: true, message: 'Disconnected from PostgreSQL' }
   }
 
   getCapabilities(): DatabaseCapabilities {
@@ -126,6 +149,11 @@ class PostgreSQLManager extends BaseDatabaseManager {
     return { schema: 'public', table: tableName }
   }
 
+  private qualifyTable(tableName: string): string {
+    const { schema, table } = this.parseTableName(tableName)
+    return `${this.escapeIdentifier(schema)}.${this.escapeIdentifier(table)}`
+  }
+
   protected escapeIdentifier(identifier: string): string {
     // PostgreSQL uses double quotes for identifiers
     return `"${identifier.replace(/"/g, '""')}"`
@@ -136,7 +164,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
       return 'NULL'
     }
     if (typeof value === 'string') {
-      return `'${value.replace(/'/g, "''")}'`
+      return this.quoteString(value)
     }
     if (typeof value === 'boolean') {
       return value ? 'true' : 'false'
@@ -144,25 +172,26 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (value instanceof Date) {
       return `'${value.toISOString()}'`
     }
+    if (typeof value === 'object') {
+      return this.quoteString(JSON.stringify(value))
+    }
     return String(value)
   }
 
-  async query(connectionId: string, sql: string, queryId?: string): Promise<QueryResult> {
+  async query(connectionId: string, sql: string, _queryId?: string): Promise<QueryResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
       throw new Error('No active PostgreSQL connection')
     }
 
     // Validate read-only connections
-    if (connection.config.readonly) {
-      const validation = this.validateReadOnlyQuery(connectionId, sql)
-      if (!validation.valid) {
-        return {
-          success: false,
-          error: validation.error || 'Read-only validation failed',
-          message: validation.error || 'Read-only validation failed',
-          data: []
-        }
+    const validation = this.validateReadOnlyQuery(connectionId, sql)
+    if (!validation.valid) {
+      return {
+        success: false,
+        error: validation.error || 'Read-only validation failed',
+        message: validation.error || 'Read-only validation failed',
+        data: []
       }
     }
 
@@ -188,9 +217,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
   }
 
-  async getDatabases(
-    connectionId: string
-  ): Promise<{ success: boolean; databases?: string[]; message: string }> {
+  async getDatabases(connectionId: string): Promise<DatabasesResult> {
     const result = await this.query(
       connectionId,
       'SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname'
@@ -210,10 +237,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
   }
 
-  async getTables(
-    connectionId: string,
-    database?: string
-  ): Promise<{ success: boolean; tables?: string[]; message: string }> {
+  async getTables(connectionId: string, _database?: string): Promise<TablesResult> {
     const result = await this.query(
       connectionId,
       `SELECT schemaname, tablename FROM pg_tables
@@ -240,8 +264,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
   async getTableSchema(
     connectionId: string,
     tableName: string,
-    database?: string
-  ): Promise<{ success: boolean; schema?: any[]; message: string }> {
+    _database?: string
+  ): Promise<TableColumnsResult> {
     const { schema: schemaName, table: actualTableName } = this.parseTableName(tableName)
 
     const result = await this.query(
@@ -281,8 +305,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
   async getTableFullSchema(
     connectionId: string,
     tableName: string,
-    database?: string
-  ): Promise<{ success: boolean; schema?: TableSchema; message: string }> {
+    _database?: string
+  ): Promise<TableSchemaResult> {
     try {
       const { schema: schemaName, table: actualTableName } = this.parseTableName(tableName)
 
@@ -311,7 +335,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
         name: row.column_name,
         type: row.data_type,
         nullable: row.is_nullable === 'YES',
-        defaultValue: row.column_default
+        default: row.column_default
       }))
 
       // Get primary key information
@@ -351,21 +375,19 @@ class PostgreSQLManager extends BaseDatabaseManager {
     options: TableQueryOptions,
     sessionId?: string
   ): Promise<QueryResult> {
-    const { database, table, filters, orderBy, limit, offset } = options
+    const { table, filters, orderBy, limit, offset } = options
 
-    const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
+    const qualifiedTable = this.qualifyTable(table)
 
-    const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
-
-    let sql = `SELECT * FROM ${qualifiedTable}`
-
-    // Add WHERE clause if filters exist
+    let fromClause = `FROM ${qualifiedTable}`
     if (filters && filters.length > 0) {
       const whereClauses = filters.map((filter) => this.buildWhereClause(filter)).filter(Boolean)
       if (whereClauses.length > 0) {
-        sql += ` WHERE ${whereClauses.join(' AND ')}`
+        fromClause += ` WHERE ${whereClauses.join(' AND ')}`
       }
     }
+
+    let sql = `SELECT * ${fromClause}`
 
     // Add ORDER BY clause
     if (orderBy && orderBy.length > 0) {
@@ -389,20 +411,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     // If successful and we have pagination, get the total count
     if (result.success && (limit || offset)) {
       try {
-        // Build count query without LIMIT/OFFSET
-        let countSql = `SELECT COUNT(*) as total FROM ${qualifiedTable}`
-
-        // Add WHERE clause if filters exist (same as main query)
-        if (filters && filters.length > 0) {
-          const whereClauses = filters
-            .map((filter) => this.buildWhereClause(filter))
-            .filter(Boolean)
-          if (whereClauses.length > 0) {
-            countSql += ` WHERE ${whereClauses.join(' AND ')}`
-          }
-        }
-
-        const countResult = await this.query(connectionId, countSql)
+        const countResult = await this.query(connectionId, `SELECT COUNT(*) as total ${fromClause}`)
 
         if (countResult.success && countResult.data && countResult.data[0]) {
           result.totalRows = Number(countResult.data[0].total)
@@ -457,7 +466,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     connectionId: string,
     table: string,
     data: Record<string, any>,
-    database?: string
+    _database?: string
   ): Promise<InsertResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
@@ -468,9 +477,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
       }
     }
 
-    const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
-
-    const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
+    const qualifiedTable = this.qualifyTable(table)
 
     const columns = Object.keys(data)
     const values = Object.values(data)
@@ -489,7 +496,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     table: string,
     primaryKey: Record<string, any>,
     updates: Record<string, any>,
-    database?: string
+    _database?: string
   ): Promise<UpdateResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
@@ -501,9 +508,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
       }
     }
 
-    const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
-
-    const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
+    const qualifiedTable = this.qualifyTable(table)
 
     const setClauses = Object.entries(updates).map(([col, val]) => {
       return `${this.escapeIdentifier(col)} = ${this.escapeValue(val)}`
@@ -523,7 +528,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     connectionId: string,
     table: string,
     primaryKey: Record<string, any>,
-    database?: string
+    _database?: string
   ): Promise<DeleteResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
@@ -535,9 +540,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
       }
     }
 
-    const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
-
-    const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
+    const qualifiedTable = this.qualifyTable(table)
 
     const whereClauses = Object.entries(primaryKey).map(([col, val]) => {
       return `${this.escapeIdentifier(col)} = ${this.escapeValue(val)}`
