@@ -216,47 +216,47 @@ export class PostgreSQLIntellisenseProvider extends IntellisenseProvider {
 
   getDatabaseSpecificOperators(): string[] {
     return [
-      '?',      // JSON key exists
-      '?&',     // JSON all keys exist
-      '?|',     // JSON any key exists
-      '@>',     // JSON/JSONB contains
-      '<@',     // JSON/JSONB contained by
-      '#>',     // JSON extract path
-      '#>>',    // JSON extract path as text
-      '||',     // String/Array concatenation
-      '@@',     // Full text search match
-      '@@@',    // Deprecated full text search
-      '!!',     // Factorial
-      '|/',     // Square root
-      '||/',    // Cube root
-      '@',      // Absolute value
-      '&',      // Bitwise AND
-      '|',      // Bitwise OR
-      '#',      // Bitwise XOR
-      '~',      // Bitwise NOT
-      '<<',     // Bitwise shift left
-      '>>',     // Bitwise shift right
-      '&&',     // Overlaps (for geometric types)
-      '&<',     // Does not extend to the right of
-      '&>',     // Does not extend to the left of
-      '<<|',    // Is below
-      '|>>',    // Is above
-      '&<|',    // Does not extend above
-      '|&>',    // Does not extend below
-      '<->',    // Distance between
-      '##',     // Closest point
-      '<#>',    // Distance between (for text search)
-      '~~',     // LIKE
-      '~~*',    // ILIKE
-      '!~~',    // NOT LIKE
-      '!~~*',   // NOT ILIKE
-      '~',      // Regular expression match
-      '~*',     // Regular expression match (case insensitive)
-      '!~',     // Regular expression not match
-      '!~*',    // Regular expression not match (case insensitive)
-      '->',     // JSON get value
-      '->>',    // JSON get value as text
-      '#-'      // JSON delete path
+      '?', // JSON key exists
+      '?&', // JSON all keys exist
+      '?|', // JSON any key exists
+      '@>', // JSON/JSONB contains
+      '<@', // JSON/JSONB contained by
+      '#>', // JSON extract path
+      '#>>', // JSON extract path as text
+      '||', // String/Array concatenation
+      '@@', // Full text search match
+      '@@@', // Deprecated full text search
+      '!!', // Factorial
+      '|/', // Square root
+      '||/', // Cube root
+      '@', // Absolute value
+      '&', // Bitwise AND
+      '|', // Bitwise OR
+      '#', // Bitwise XOR
+      '~', // Bitwise NOT
+      '<<', // Bitwise shift left
+      '>>', // Bitwise shift right
+      '&&', // Overlaps (for geometric types)
+      '&<', // Does not extend to the right of
+      '&>', // Does not extend to the left of
+      '<<|', // Is below
+      '|>>', // Is above
+      '&<|', // Does not extend above
+      '|&>', // Does not extend below
+      '<->', // Distance between
+      '##', // Closest point
+      '<#>', // Distance between (for text search)
+      '~~', // LIKE
+      '~~*', // ILIKE
+      '!~~', // NOT LIKE
+      '!~~*', // NOT ILIKE
+      '~', // Regular expression match
+      '~*', // Regular expression match (case insensitive)
+      '!~', // Regular expression not match
+      '!~*', // Regular expression not match (case insensitive)
+      '->', // JSON get value
+      '->>', // JSON get value as text
+      '#-' // JSON delete path
     ]
   }
 
@@ -278,9 +278,9 @@ export class PostgreSQLIntellisenseProvider extends IntellisenseProvider {
     schema?: DatabaseSchema
   ): any[] {
     const items = super.getCompletionItems(monaco, model, position, context, schema)
-    
+
     // Add PostgreSQL-specific operators
-    const operators = this.getDatabaseSpecificOperators().map(op => ({
+    const operators = this.getDatabaseSpecificOperators().map((op) => ({
       label: op,
       kind: monaco.languages.CompletionItemKind.Operator,
       insertText: op,

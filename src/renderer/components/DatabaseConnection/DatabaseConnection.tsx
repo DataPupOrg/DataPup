@@ -44,7 +44,8 @@ export function DatabaseConnection({
         label: editingConnection.name || '',
         host: editingConnection.host || 'localhost',
         port: editingConnection.port?.toString() || '8123',
-        database: editingConnection.database || (editingConnection.type === 'mysql' ? '' : 'default'),
+        database:
+          editingConnection.database || (editingConnection.type === 'mysql' ? '' : 'default'),
         username: editingConnection.username || 'default',
         password: '', // Don't populate password for security
         secure: editingConnection.secure || false,
@@ -395,7 +396,8 @@ export function DatabaseConnection({
                 }
               />
               <Label htmlFor="secure-connection" size="2">
-                Use secure connection ({dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
+                Use secure connection (
+                {dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
               </Label>
             </Flex>
           </Flex>
@@ -570,7 +572,8 @@ export function DatabaseConnection({
                 }
               />
               <Label htmlFor="secure-connection-dialog" size="2">
-                Use secure connection ({dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
+                Use secure connection (
+                {dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
               </Label>
             </Flex>
           </Flex>

@@ -293,8 +293,8 @@ GROUP BY department;
   }
 
   async analyzeQueryPerformance(
-    connectionId: string, 
-    sql: string, 
+    connectionId: string,
+    sql: string,
     database?: string
   ): Promise<QueryPerformanceResult> {
     return await this.queryPerformanceAnalyzer.analyzeQueryPerformance(connectionId, sql, database)

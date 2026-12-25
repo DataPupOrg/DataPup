@@ -154,7 +154,11 @@ export class QueryPerformanceAnalyzer {
     if (upperSql.startsWith('INSERT')) return QueryType.INSERT
     if (upperSql.startsWith('UPDATE')) return QueryType.UPDATE
     if (upperSql.startsWith('DELETE')) return QueryType.DELETE
-    if (upperSql.startsWith('CREATE') || upperSql.startsWith('ALTER') || upperSql.startsWith('DROP')) {
+    if (
+      upperSql.startsWith('CREATE') ||
+      upperSql.startsWith('ALTER') ||
+      upperSql.startsWith('DROP')
+    ) {
       return QueryType.DDL
     }
     if (upperSql.startsWith('SHOW') || upperSql.startsWith('DESCRIBE')) {
@@ -201,13 +205,13 @@ export class QueryPerformanceAnalyzer {
         metrics.estimatedRows = plan['Plan Rows']
         metrics.estimatedCost = plan['Total Cost']
       }
-      
+
       // MySQL JSON format parsing
       else if (databaseType === 'mysql' && planData?.query_block) {
         // MySQL EXPLAIN FORMAT=JSON has different structure
         metrics.estimatedCost = planData.query_block.cost_info?.query_cost
       }
-      
+
       // For other databases or text format, try to extract from string
       else if (typeof planData === 'string') {
         const timeMatch = planData.match(/actual time=([\d.]+)\.\.([\d.]+)/)

@@ -90,22 +90,20 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const [totalRows, setTotalRows] = useState(0)
 
   const getValidFilters = () => {
-    return filters.filter(
-      (f) => {
-        if (!f.column || !f.operator) return false
-        
-        // NULL operators don't need values
-        if (f.operator === 'IS NULL' || f.operator === 'IS NOT NULL') return true
-        
-        // BETWEEN operators need both values in array
-        if (f.operator === 'BETWEEN' || f.operator === 'NOT BETWEEN') {
-          return Array.isArray(f.value) && f.value.length === 2 && f.value[0] && f.value[1]
-        }
-        
-        // Other operators need a value
-        return f.value && (!Array.isArray(f.value) || f.value.length > 0)
+    return filters.filter((f) => {
+      if (!f.column || !f.operator) return false
+
+      // NULL operators don't need values
+      if (f.operator === 'IS NULL' || f.operator === 'IS NOT NULL') return true
+
+      // BETWEEN operators need both values in array
+      if (f.operator === 'BETWEEN' || f.operator === 'NOT BETWEEN') {
+        return Array.isArray(f.value) && f.value.length === 2 && f.value[0] && f.value[1]
       }
-    )
+
+      // Other operators need a value
+      return f.value && (!Array.isArray(f.value) || f.value.length > 0)
+    })
   }
 
   // Memoize valid filters to avoid unnecessary re-executions
@@ -203,7 +201,6 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       setIsLoadingSchema(false)
     }
   }
-
 
   const executeQuery = async () => {
     try {
@@ -881,9 +878,13 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                     {filter.operator === 'BETWEEN' || filter.operator === 'NOT BETWEEN' ? (
                       <Flex gap="1" align="center">
                         <TextField.Root
-                          value={Array.isArray(filter.value) ? filter.value[0] || '' : filter.value || ''}
+                          value={
+                            Array.isArray(filter.value) ? filter.value[0] || '' : filter.value || ''
+                          }
                           onChange={(e) => {
-                            const currentValue = Array.isArray(filter.value) ? filter.value : ['', '']
+                            const currentValue = Array.isArray(filter.value)
+                              ? filter.value
+                              : ['', '']
                             const newValue = [e.target.value, currentValue[1] || '']
                             updateFilter(filter.id, { value: newValue })
                           }}
@@ -897,11 +898,15 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                             }
                           }}
                         />
-                        <Text size="1" color="gray">and</Text>
+                        <Text size="1" color="gray">
+                          and
+                        </Text>
                         <TextField.Root
                           value={Array.isArray(filter.value) ? filter.value[1] || '' : ''}
                           onChange={(e) => {
-                            const currentValue = Array.isArray(filter.value) ? filter.value : ['', '']
+                            const currentValue = Array.isArray(filter.value)
+                              ? filter.value
+                              : ['', '']
                             const newValue = [currentValue[0] || '', e.target.value]
                             updateFilter(filter.id, { value: newValue })
                           }}
@@ -918,7 +923,9 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                       </Flex>
                     ) : (
                       <TextField.Root
-                        value={Array.isArray(filter.value) ? filter.value[0] || '' : filter.value || ''}
+                        value={
+                          Array.isArray(filter.value) ? filter.value[0] || '' : filter.value || ''
+                        }
                         onChange={(e) => updateFilter(filter.id, { value: e.target.value })}
                         placeholder="Value"
                         className="filter-input"

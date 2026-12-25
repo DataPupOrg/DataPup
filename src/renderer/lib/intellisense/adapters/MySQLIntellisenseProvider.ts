@@ -244,7 +244,7 @@ export class MySQLIntellisenseProvider extends IntellisenseProvider {
 
   getDatabaseSpecificOperators(): string[] {
     return [
-      '<=>',    // NULL-safe equal
+      '<=>', // NULL-safe equal
       'IS NULL',
       'IS NOT NULL',
       'LIKE',
@@ -254,15 +254,15 @@ export class MySQLIntellisenseProvider extends IntellisenseProvider {
       'RLIKE',
       'NOT RLIKE',
       'SOUNDS LIKE',
-      'DIV',    // Integer division
-      'MOD',    // Modulo
-      'XOR',    // Bitwise XOR
-      '&',      // Bitwise AND
-      '|',      // Bitwise OR
-      '^',      // Bitwise XOR
-      '~',      // Bitwise NOT
-      '<<',     // Left shift
-      '>>',     // Right shift
+      'DIV', // Integer division
+      'MOD', // Modulo
+      'XOR', // Bitwise XOR
+      '&', // Bitwise AND
+      '|', // Bitwise OR
+      '^', // Bitwise XOR
+      '~', // Bitwise NOT
+      '<<', // Left shift
+      '>>', // Right shift
       'BINARY', // Binary string
       'COLLATE' // Collation
     ]
@@ -283,7 +283,7 @@ export class MySQLIntellisenseProvider extends IntellisenseProvider {
     const items = super.getCompletionItems(monaco, model, position, context, schema)
 
     // Add MySQL-specific operators
-    const operators = this.getDatabaseSpecificOperators().map(op => ({
+    const operators = this.getDatabaseSpecificOperators().map((op) => ({
       label: op,
       kind: monaco.languages.CompletionItemKind.Operator,
       insertText: op,

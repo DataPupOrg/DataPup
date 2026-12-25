@@ -147,11 +147,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     return String(value)
   }
 
-  async query(
-    connectionId: string,
-    sql: string,
-    queryId?: string
-  ): Promise<QueryResult> {
+  async query(connectionId: string, sql: string, queryId?: string): Promise<QueryResult> {
     console.log('PostgreSQL query called with connectionId:', connectionId)
     console.log('Available connections:', Array.from(this.connections.keys()))
 
@@ -215,7 +211,9 @@ class PostgreSQLManager extends BaseDatabaseManager {
     return typeMap[typeId] || 'unknown'
   }
 
-  async getDatabases(connectionId: string): Promise<{ success: boolean; databases?: string[]; message: string }> {
+  async getDatabases(
+    connectionId: string
+  ): Promise<{ success: boolean; databases?: string[]; message: string }> {
     console.log('PostgreSQL getDatabases called for connectionId:', connectionId)
 
     const result = await this.query(
@@ -241,8 +239,16 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
   }
 
-  async getTables(connectionId: string, database?: string): Promise<{ success: boolean; tables?: string[]; message: string }> {
-    console.log('PostgreSQL getTables called for connectionId:', connectionId, 'database:', database)
+  async getTables(
+    connectionId: string,
+    database?: string
+  ): Promise<{ success: boolean; tables?: string[]; message: string }> {
+    console.log(
+      'PostgreSQL getTables called for connectionId:',
+      connectionId,
+      'database:',
+      database
+    )
 
     const result = await this.query(
       connectionId,
@@ -271,7 +277,11 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
   }
 
-  async getTableSchema(connectionId: string, tableName: string, database?: string): Promise<{ success: boolean; schema?: any[]; message: string }> {
+  async getTableSchema(
+    connectionId: string,
+    tableName: string,
+    database?: string
+  ): Promise<{ success: boolean; schema?: any[]; message: string }> {
     const { schema: schemaName, table: actualTableName } = this.parseTableName(tableName)
 
     const result = await this.query(
@@ -308,7 +318,11 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
   }
 
-  async getTableFullSchema(connectionId: string, tableName: string, database?: string): Promise<{ success: boolean; schema?: TableSchema; message: string }> {
+  async getTableFullSchema(
+    connectionId: string,
+    tableName: string,
+    database?: string
+  ): Promise<{ success: boolean; schema?: TableSchema; message: string }> {
     try {
       const { schema: schemaName, table: actualTableName } = this.parseTableName(tableName)
 
@@ -381,8 +395,15 @@ class PostgreSQLManager extends BaseDatabaseManager {
     const { database, table, filters, orderBy, limit, offset } = options
 
     const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
-    
-    console.log('PostgreSQL queryTable - database param:', database, 'using schema:', schemaName, 'table:', actualTableName)
+
+    console.log(
+      'PostgreSQL queryTable - database param:',
+      database,
+      'using schema:',
+      schemaName,
+      'table:',
+      actualTableName
+    )
     const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
 
     let sql = `SELECT * FROM ${qualifiedTable}`
@@ -397,7 +418,9 @@ class PostgreSQLManager extends BaseDatabaseManager {
 
     // Add ORDER BY clause
     if (orderBy && orderBy.length > 0) {
-      const orderClauses = orderBy.map((o) => `${this.escapeIdentifier(o.column)} ${o.direction.toUpperCase()}`)
+      const orderClauses = orderBy.map(
+        (o) => `${this.escapeIdentifier(o.column)} ${o.direction.toUpperCase()}`
+      )
       sql += ` ORDER BY ${orderClauses.join(', ')}`
     }
 
@@ -410,7 +433,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
 
     console.log('PostgreSQL queryTable SQL:', sql)
-    
+
     // Execute the main query
     const result = await this.query(connectionId, sql, sessionId)
 
@@ -419,15 +442,17 @@ class PostgreSQLManager extends BaseDatabaseManager {
       try {
         // Build count query without LIMIT/OFFSET
         let countSql = `SELECT COUNT(*) as total FROM ${qualifiedTable}`
-        
+
         // Add WHERE clause if filters exist (same as main query)
         if (filters && filters.length > 0) {
-          const whereClauses = filters.map((filter) => this.buildWhereClause(filter)).filter(Boolean)
+          const whereClauses = filters
+            .map((filter) => this.buildWhereClause(filter))
+            .filter(Boolean)
           if (whereClauses.length > 0) {
             countSql += ` WHERE ${whereClauses.join(' AND ')}`
           }
         }
-        
+
         const countResult = await this.query(connectionId, countSql)
 
         if (countResult.success && countResult.data && countResult.data[0]) {
@@ -461,7 +486,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
       case 'IN':
       case 'NOT IN':
         if (Array.isArray(value)) {
-          const values = value.map(v => this.escapeValue(v)).join(', ')
+          const values = value.map((v) => this.escapeValue(v)).join(', ')
           return `${escapedColumn} ${operator} (${values})`
         }
         return `${escapedColumn} ${operator} (${this.escapeValue(value)})`
@@ -495,17 +520,17 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
 
     const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
-    
+
     const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
-    
+
     const columns = Object.keys(data)
     const values = Object.values(data)
-    
-    const escapedColumns = columns.map(col => this.escapeIdentifier(col)).join(', ')
-    const escapedValues = values.map(val => this.escapeValue(val)).join(', ')
-    
+
+    const escapedColumns = columns.map((col) => this.escapeIdentifier(col)).join(', ')
+    const escapedValues = values.map((val) => this.escapeValue(val)).join(', ')
+
     const sql = `INSERT INTO ${qualifiedTable} (${escapedColumns}) VALUES (${escapedValues})`
-    
+
     const result = await this.query(connectionId, sql)
     return result as InsertResult
   }
@@ -528,19 +553,19 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
 
     const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
-    
+
     const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
-    
+
     const setClauses = Object.entries(updates).map(([col, val]) => {
       return `${this.escapeIdentifier(col)} = ${this.escapeValue(val)}`
     })
-    
+
     const whereClauses = Object.entries(primaryKey).map(([col, val]) => {
       return `${this.escapeIdentifier(col)} = ${this.escapeValue(val)}`
     })
-    
+
     const sql = `UPDATE ${qualifiedTable} SET ${setClauses.join(', ')} WHERE ${whereClauses.join(' AND ')}`
-    
+
     const result = await this.query(connectionId, sql)
     return result as UpdateResult
   }
@@ -562,15 +587,15 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
 
     const { schema: schemaName, table: actualTableName } = this.parseTableName(table)
-    
+
     const qualifiedTable = `${this.escapeIdentifier(schemaName)}.${this.escapeIdentifier(actualTableName)}`
-    
+
     const whereClauses = Object.entries(primaryKey).map(([col, val]) => {
       return `${this.escapeIdentifier(col)} = ${this.escapeValue(val)}`
     })
-    
+
     const sql = `DELETE FROM ${qualifiedTable} WHERE ${whereClauses.join(' AND ')}`
-    
+
     const result = await this.query(connectionId, sql)
     return result as DeleteResult
   }
