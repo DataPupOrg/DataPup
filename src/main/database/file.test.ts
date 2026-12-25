@@ -6,7 +6,7 @@ import Database from 'better-sqlite3'
 import { DuckDBInstance } from '@duckdb/node-api'
 import { DuckDBManager } from './duckdb'
 import { IN_MEMORY_PATH } from './file'
-import { DatabaseManagerInterface, QueryType } from './interface'
+import { DatabaseManagerInterface, QueryType, TableFilter } from './interface'
 import { SQLiteManager } from './sqlite'
 
 // npm install builds better-sqlite3 for Electron, so plain Node may be unable to load it.
@@ -267,5 +267,32 @@ describe('duckdb', () => {
     }
     expect(existsSync(output)).toBe(false)
     expect(await rows('SELECT * FROM t')).toEqual([{ id: 1 }])
+  })
+})
+
+describe.skipIf(!canLoadSQLite())('sqlite', () => {
+  it('compares numbers in view columns that have no declared type', async () => {
+    manager = new SQLiteManager()
+    await manager.connect(config('sqlite', IN_MEMORY_PATH), ID)
+    await rows('CREATE TABLE sales (day TEXT, amount REAL)')
+    await rows("INSERT INTO sales VALUES ('2025-01-01', 5), ('2026-01-01', 90)")
+    await rows(
+      `CREATE VIEW yearly AS SELECT strftime('%Y', day) AS year, SUM(amount) AS total
+       FROM sales GROUP BY year`
+    )
+
+    const years = async (
+      column: string,
+      operator: TableFilter['operator'],
+      value: string | string[]
+    ) => {
+      const filters = [{ column, operator, value }]
+      const result = await manager.queryTable(ID, { database: 'main', table: 'yearly', filters })
+      return result.data!.map((row) => row.year)
+    }
+    expect(await years('total', '>', '10')).toEqual(['2026'])
+    expect(await years('total', '<', '10')).toEqual(['2025'])
+    expect(await years('total', 'BETWEEN', ['1', '9.5'])).toEqual(['2025'])
+    expect(await years('year', '=', '2026')).toEqual(['2026'])
   })
 })

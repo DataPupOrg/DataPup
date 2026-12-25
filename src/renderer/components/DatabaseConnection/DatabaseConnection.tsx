@@ -6,7 +6,7 @@ import { ConnectionFields } from './ConnectionFields'
 import './DatabaseConnection.css'
 
 interface DatabaseConnectionProps {
-  onConnectionSuccess?: (connection: any) => void
+  onConnectionSuccess?: (connection: any, saved?: boolean) => void
   onCancel?: () => void
   inline?: boolean
   editingConnection?: any
@@ -169,12 +169,10 @@ export function DatabaseConnection({
               database: connectionData.database,
               username: connectionData.username,
               secure: connectionData.secure,
+              readonly: connectionData.readonly,
               createdAt: new Date().toISOString()
             }
-            // Only call onConnectionSuccess if the connection should be saved
-            if (saveConnection) {
-              onConnectionSuccess(connection)
-            }
+            onConnectionSuccess(connection, saveConnection)
           }
         } else {
           console.error('Connection failed:', result.message)
