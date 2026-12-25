@@ -1,116 +1,132 @@
-import { DatabaseManager } from '../../database/manager'
-import { logger } from '../../utils/logger'
+import type { DatabaseManager } from '../../database/manager'
+import type { TableOverview } from '../../database/interface'
 import { QueryPerformanceAnalyzer } from './queryPerformanceAnalyzer'
-import { QueryPerformanceResult } from '../../database/interface'
 
+const MAX_SUGGESTIONS = 5
+
+const matches = (name: string, pattern: string) =>
+  name.toLowerCase().includes(pattern.toLowerCase())
+
+/** PostgreSQL tables carry their schema, which the model may leave out for public. */
+const isTable = (name: string, wanted: string) =>
+  [wanted, `public.${wanted}`].some((option) => option.toLowerCase() === name.toLowerCase())
+
+/** What the model can look up while it answers one question. */
 export class AITools {
-  private databaseManager: DatabaseManager
-  private queryPerformanceAnalyzer: QueryPerformanceAnalyzer
+  private readonly analyzer: QueryPerformanceAnalyzer
+  /** Tables by database, so one question reads each schema once. */
+  private readonly overviews = new Map<string, ReturnType<DatabaseManager['getSchemaOverview']>>()
 
-  constructor(databaseManager: DatabaseManager) {
-    this.databaseManager = databaseManager
-    this.queryPerformanceAnalyzer = new QueryPerformanceAnalyzer(databaseManager)
-  }
-
-  async listDatabases(connectionId: string) {
-    return await this.databaseManager.getDatabases(connectionId)
-  }
-
-  async listTables(connectionId: string, database?: string) {
-    return await this.databaseManager.getTables(connectionId, database)
-  }
-
-  async getTableSchema(connectionId: string, tableName: string, database?: string) {
-    return await this.databaseManager.getTableSchema(connectionId, tableName, database)
-  }
-
-  async getSampleRows(
-    connectionId: string,
-    database: string | undefined,
-    tableName: string,
-    limit: number = 5
+  constructor(
+    private readonly databaseManager: DatabaseManager,
+    private readonly connectionId: string,
+    private readonly currentDatabase?: string
   ) {
-    try {
-      return await this.databaseManager.queryTable(connectionId, {
-        database,
-        table: tableName,
-        limit,
-        skipTotal: true
-      })
-    } catch (error) {
-      logger.error('Error getting sample rows:', error)
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error occurred'
-      }
-    }
+    this.analyzer = new QueryPerformanceAnalyzer(databaseManager)
   }
 
-  async searchTables(connectionId: string, pattern: string, database?: string) {
-    try {
-      const tablesResult = await this.databaseManager.getTables(connectionId, database)
-      if (!tablesResult.success || !tablesResult.tables) {
-        return { success: false, tables: [], error: tablesResult.error }
+  getOverview(database = this.currentDatabase) {
+    const key = database ?? ''
+    const overview =
+      this.overviews.get(key) ?? this.databaseManager.getSchemaOverview(this.connectionId, database)
+    this.overviews.set(key, overview)
+    return overview
+  }
+
+  listDatabases() {
+    return this.databaseManager.getDatabases(this.connectionId)
+  }
+
+  async listTables(database?: string) {
+    return this.withTables(database, (tables) => ({
+      success: true,
+      tables: tables.map((table) => table.name)
+    }))
+  }
+
+  async getTableSchema(name: string, database = this.currentDatabase) {
+    return this.withTables(database, async (tables) => {
+      const table =
+        tables.find((candidate) => candidate.name === name) ??
+        tables.find((candidate) => isTable(candidate.name, name))
+      if (!table) {
+        const similar = tables.map((other) => other.name).filter((other) => matches(other, name))
+        const hint =
+          similar.length > 0 ? ` Similar: ${similar.slice(0, MAX_SUGGESTIONS).join(', ')}` : ''
+        return { success: false, error: `There is no table named ${name}.${hint}` }
       }
-      const filtered = tablesResult.tables.filter((table) =>
-        table.toLowerCase().includes(pattern.toLowerCase())
+
+      const result = await this.databaseManager.getTableSchema(
+        this.connectionId,
+        table.name,
+        database
       )
-      return { success: true, tables: filtered }
-    } catch (error) {
-      logger.error('Error searching tables:', error)
+      if (!result.success) return result
       return {
-        success: false,
-        tables: [],
-        error: error instanceof Error ? error.message : 'Unknown error occurred'
+        success: true,
+        table: table.name,
+        columns: result.schema,
+        primaryKey: table.columns.filter((column) => column.isPrimaryKey).map(({ name }) => name),
+        references: table.references
       }
-    }
+    })
   }
 
-  async searchColumns(connectionId: string, pattern: string, database?: string) {
-    try {
-      const tablesResult = await this.databaseManager.getTables(connectionId, database)
-      if (!tablesResult.success || !tablesResult.tables) {
-        return { success: false, columns: [], error: tablesResult.error }
-      }
-
-      const matchingColumns: Array<{ table: string; column: string; type: string }> = []
-
-      for (const table of tablesResult.tables) {
-        const schemaResult = await this.databaseManager.getTableSchema(
-          connectionId,
-          table,
-          database
-        )
-        if (schemaResult.success && schemaResult.schema) {
-          for (const col of schemaResult.schema) {
-            const columnName = col.name || col.field || col[0]
-            if (columnName && columnName.toLowerCase().includes(pattern.toLowerCase())) {
-              matchingColumns.push({
-                table,
-                column: columnName,
-                type: col.type || col[1] || 'unknown'
-              })
-            }
-          }
-        }
-      }
-
-      return { success: true, columns: matchingColumns }
-    } catch (error) {
-      logger.error('Error searching columns:', error)
-      return {
-        success: false,
-        columns: [],
-        error: error instanceof Error ? error.message : 'Unknown error occurred'
-      }
-    }
+  getSampleRows(table: string, limit: number, database = this.currentDatabase) {
+    return this.databaseManager.queryTable(this.connectionId, {
+      database,
+      table,
+      limit,
+      skipTotal: true
+    })
   }
 
-  async analyzeQueryPerformance(
-    connectionId: string,
-    sql: string,
-    database?: string
-  ): Promise<QueryPerformanceResult> {
-    return await this.queryPerformanceAnalyzer.analyzeQueryPerformance(connectionId, sql, database)
+  async searchTables(pattern: string, database?: string) {
+    return this.withTables(database, (tables) => ({
+      success: true,
+      tables: tables.map((table) => table.name).filter((name) => matches(name, pattern))
+    }))
+  }
+
+  async searchColumns(pattern: string, database?: string) {
+    return this.withTables(database, (tables) => ({
+      success: true,
+      columns: tables.flatMap((table) =>
+        table.columns
+          .filter((column) => matches(column.name, pattern))
+          .map((column) => ({ table: table.name, column: column.name, type: column.type }))
+      )
+    }))
+  }
+
+  async analyzeQueryPerformance(sql: string) {
+    const { success, error, analysis } = await this.analyzer.analyzeQueryPerformance(
+      this.connectionId,
+      sql,
+      this.currentDatabase
+    )
+    if (!success || !analysis) return { success: false, error }
+
+    const {
+      planSummary: plan,
+      executionTimeMs,
+      estimatedCost,
+      actualRows,
+      estimatedRows
+    } = analysis
+    return { success: true, executionTimeMs, estimatedCost, actualRows, estimatedRows, plan }
+  }
+
+  findQueryError(sql: string) {
+    return this.analyzer.findQueryError(this.connectionId, sql)
+  }
+
+  private async withTables<T extends { success: boolean }>(
+    database: string | undefined,
+    read: (tables: TableOverview[]) => T | Promise<T>
+  ) {
+    const { success, tables, error, message } = await this.getOverview(database)
+    if (!success || !tables) return { success: false, error: error || message }
+    return read(tables)
   }
 }
