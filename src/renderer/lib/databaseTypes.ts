@@ -13,6 +13,8 @@ export interface DatabaseType {
   secure?: { label: string; port?: string }
   /** Set for databases opened from a local file instead of a server. */
   fileExtensions?: string[]
+  /** Whether a running query can be cancelled. */
+  canCancel?: boolean
 }
 
 const FILE_DEFAULTS: ConnectionDefaults = { host: '', port: '', database: '', username: '' }
@@ -23,28 +25,32 @@ const DATABASE_TYPES: Record<string, DatabaseType> = {
     icon: '🔍',
     color: 'blue',
     defaults: { host: 'localhost', port: '8123', database: 'default', username: 'default' },
-    secure: { label: 'HTTPS', port: '8443' }
+    secure: { label: 'HTTPS', port: '8443' },
+    canCancel: true
   },
   postgresql: {
     label: 'PostgreSQL',
     icon: '🐘',
     color: 'green',
     defaults: { host: 'localhost', port: '5432', database: 'postgres', username: 'postgres' },
-    secure: { label: 'SSL' }
+    secure: { label: 'SSL' },
+    canCancel: true
   },
   mysql: {
     label: 'MySQL',
     icon: '🐬',
     color: 'orange',
     defaults: { host: 'localhost', port: '3306', database: '', username: 'root' },
-    secure: { label: 'SSL/TLS' }
+    secure: { label: 'SSL/TLS' },
+    canCancel: true
   },
   mariadb: {
     label: 'MariaDB',
     icon: '🦭',
     color: 'brown',
     defaults: { host: 'localhost', port: '3306', database: '', username: 'root' },
-    secure: { label: 'SSL/TLS' }
+    secure: { label: 'SSL/TLS' },
+    canCancel: true
   },
   sqlite: {
     label: 'SQLite',

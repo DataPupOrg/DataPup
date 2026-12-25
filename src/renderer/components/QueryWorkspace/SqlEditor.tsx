@@ -2,6 +2,7 @@ import { useRef, useEffect, useState } from 'react'
 import Editor, { Monaco } from '@monaco-editor/react'
 import { createIntellisenseProvider } from '../../lib/intellisense'
 import type { IntellisenseProvider } from '../../lib/intellisense'
+import { EDITOR_FONT } from '../../lib/monaco'
 import { useTheme } from '../../hooks/useTheme'
 
 interface SqlEditorProps {
@@ -186,7 +187,8 @@ export function SqlEditor({
 
   const defaultOptions = {
     minimap: { enabled: false },
-    fontSize: 13,
+    fontFamily: EDITOR_FONT,
+    fontSize: 13.5,
     lineNumbers: 'on',
     scrollBeyondLastLine: false,
     wordWrap: 'on',

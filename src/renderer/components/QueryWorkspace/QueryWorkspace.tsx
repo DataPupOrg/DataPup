@@ -13,6 +13,10 @@ import { Badge } from '../ui'
 import { QueryTabs } from '../QueryTabs/QueryTabs'
 import { TableView } from '../TableView/TableView'
 import { SqlEditor } from './SqlEditor'
+import { CancelledQuery, SlowQuery } from './QueryStates'
+import { Ball } from '../Biscuit'
+import { EmptyState } from '../EmptyState'
+import { useIsSlow } from '../../hooks/useIsSlow'
 import { ExclamationTriangleIcon, CodeIcon, PlayIcon } from '@radix-ui/react-icons'
 
 import { exportToCSV, exportToJSON } from '../../utils/exportData'
@@ -26,6 +30,11 @@ import {
 import './QueryWorkspace.css'
 
 const DEFAULT_LIMIT = 100
+
+interface RunningQuery {
+  id: string
+  startedAt: number
+}
 
 interface QueryWorkspaceProps {
   connectionId: string
@@ -46,7 +55,10 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
     ])
     const [activeTabId, setActiveTabId] = useState('1')
     const [results, setResults] = useState<Record<string, QueryExecutionResult>>({})
-    const [executingTabs, setExecutingTabs] = useState<Record<string, boolean>>({})
+    const [runningQueries, setRunningQueries] = useState<Record<string, RunningQuery | undefined>>(
+      {}
+    )
+    const cancelledQueries = useRef(new Set<string>())
     const [selectedText, setSelectedText] = useState('')
     const editorRef = useRef<any>(null)
     const executeQueryRef = useRef<() => void>(() => {})
@@ -57,7 +69,9 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
 
     const activeTab = tabs.find((tab) => tab.id === activeTabId)
     const activeResult = activeTab ? results[activeTab.id] : null
-    const isExecuting = Boolean(activeTab && executingTabs[activeTab.id])
+    const runningQuery = activeTab && runningQueries[activeTab.id]
+    const isExecuting = Boolean(runningQuery)
+    const isSlow = useIsSlow(runningQuery?.startedAt)
 
     const handleEditorDidMount = useCallback((editor: any, monaco: Monaco) => {
       editorRef.current = editor
@@ -197,13 +211,12 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
         forceUnlimited = false
       ): Promise<QueryExecutionResult> => {
         let result: QueryExecutionResult
-        setExecutingTabs((prev) => ({ ...prev, [tabId]: true }))
+        const queryId = crypto.randomUUID()
+        const startTime = Date.now()
+        let finalQuery = queryToExecute.trim()
+        setRunningQueries((prev) => ({ ...prev, [tabId]: { id: queryId, startedAt: startTime } }))
 
         try {
-          const startTime = Date.now()
-
-          let finalQuery = queryToExecute.trim()
-
           // Check if we should add a limit
           if (
             isSelectQuery(finalQuery) &&
@@ -217,7 +230,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
             }
           }
 
-          const queryResult = await window.api.database.query(connectionId, finalQuery)
+          const queryResult = await window.api.database.query(connectionId, finalQuery, queryId)
           const executionTime = Date.now() - startTime
 
           result = {
@@ -233,19 +246,36 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
           }
         }
 
+        const wasCancelled = cancelledQueries.current.delete(queryId)
+        if (wasCancelled && !result.success) {
+          result = {
+            success: false,
+            message: 'Query cancelled',
+            executionTime: Date.now() - startTime,
+            cancelled: { sql: finalQuery }
+          }
+        }
+
         setResults((prev) => ({ ...prev, [tabId]: result }))
-        setExecutingTabs((prev) => ({ ...prev, [tabId]: false }))
+        setRunningQueries((prev) => ({ ...prev, [tabId]: undefined }))
         return result
       },
       [connectionId, queryLimitOverride]
     )
 
+    const cancelQuery = async (queryId: string) => {
+      cancelledQueries.current.add(queryId)
+      const { success } = await window.api.database.cancelQuery(connectionId, queryId)
+      if (!success) cancelledQueries.current.delete(queryId)
+      return success
+    }
+
     const executeQuery = useCallback(
       async (queryToExecute: string, forceUnlimited = false) => {
-        if (activeTab?.type !== 'query' || !queryToExecute.trim()) return
+        if (activeTab?.type !== 'query' || isExecuting || !queryToExecute.trim()) return
         await executeInTab(activeTab.id, queryToExecute, forceUnlimited)
       },
-      [activeTab, executeInTab]
+      [activeTab, isExecuting, executeInTab]
     )
 
     const handleExecuteQuery = useCallback(
@@ -352,17 +382,20 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
 
     const formatResult = (data: any[], result?: QueryExecutionResult) => {
       if (!data || data.length === 0) {
-        // Check if this is a successful DDL/DML command
-        if (result?.isDDL || result?.isDML) {
+        if (result?.queryType !== 'SELECT') {
           return (
             <Flex align="center" justify="center" height="100%" p="4">
               <Text color="green" size="2" weight="medium">
-                ✓ {result.message}
+                ✓ {result?.message}
               </Text>
             </Flex>
           )
         }
-        return <Text color="gray">No data returned</Text>
+        return (
+          <EmptyState mood="asleep" title="No rows matched">
+            The query worked, but nothing in the database fits it.
+          </EmptyState>
+        )
       }
 
       let rows = data
@@ -456,8 +489,8 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                       >
                         {isExecuting ? (
                           <>
-                            <Box className="spinner" />
-                            Running...
+                            <Ball />
+                            Running
                           </>
                         ) : (
                           <>
@@ -503,7 +536,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                       <Text size="2" weight="medium">
                         Results
                       </Text>
-                      {activeResult?.success && activeResult.data && (
+                      {!isSlow && activeResult?.success && activeResult.data && (
                         <>
                           <Badge size="1" variant="soft">
                             {activeResult.rowCount || activeResult.data.length} rows
@@ -520,7 +553,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                       )}
                     </Flex>
 
-                    {activeResult?.success && activeResult.data && activeResult.data.length > 0 && (
+                    {!isSlow && activeResult?.success && Boolean(activeResult.data?.length) && (
                       <Flex gap="1">
                         <Button
                           size="1"
@@ -586,7 +619,20 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                   )}
 
                   <Box className="results-content" style={{ flex: 1 }}>
-                    {activeResult ? (
+                    {runningQuery && isSlow ? (
+                      <SlowQuery
+                        key={runningQuery.id}
+                        connectionId={connectionId}
+                        startedAt={runningQuery.startedAt}
+                        onCancel={() => cancelQuery(runningQuery.id)}
+                      />
+                    ) : activeResult?.cancelled ? (
+                      <CancelledQuery
+                        sql={activeResult.cancelled.sql}
+                        executionTime={activeResult.executionTime ?? 0}
+                        onRunAgain={() => executeQuery(activeResult.cancelled!.sql)}
+                      />
+                    ) : activeResult ? (
                       activeResult.success ? (
                         <Box className="result-table-container">
                           {formatResult(activeResult.data || [], activeResult)}
@@ -597,7 +643,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                             <Text size="2" color="red" weight="medium">
                               {activeResult.message}
                             </Text>
-                            {activeResult.error && (
+                            {activeResult.error && activeResult.error !== activeResult.message && (
                               <Text size="1" color="red" mt="1" style={{ display: 'block' }}>
                                 {activeResult.error}
                               </Text>
@@ -606,11 +652,9 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                         </Flex>
                       )
                     ) : (
-                      <Flex align="center" justify="center" height="100%">
-                        <Text color="gray" size="1">
-                          Execute a query to see results
-                        </Text>
-                      </Flex>
+                      <EmptyState mood="asleep" title="Results show up here">
+                        Write a query above and run it, or ask the chat for a first draft.
+                      </EmptyState>
                     )}
                   </Box>
                 </Flex>

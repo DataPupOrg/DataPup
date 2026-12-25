@@ -1,20 +1,26 @@
-import { useState, type KeyboardEvent } from 'react'
-import { ArrowUpIcon, GearIcon, StopIcon } from '@radix-ui/react-icons'
-import { Flex, IconButton, Select, Switch, Text, Tooltip } from '@radix-ui/themes'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { ArrowUpIcon, Cross2Icon, GearIcon, StopIcon } from '@radix-ui/react-icons'
+import { Badge, Flex, IconButton, Select, Switch, Text, Tooltip } from '@radix-ui/themes'
 import { useChatContext } from '../../contexts/ChatContext'
 import { aiProviderCatalog, findProvider, type AIProvider } from '../../lib/chat/models'
+import { shortTableName } from '../../lib/chat/tables'
 
 export function Composer() {
   const chat = useChatContext()
-  const { provider, model, isWorking } = chat
+  const { provider, model, isWorking, tables } = chat
   const [draft, setDraft] = useState('')
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const label = findProvider(provider)?.label
   const hasTurns = chat.turns.length > 0
   const lockedTitle = hasTurns ? 'Start a new chat to change the model' : undefined
 
+  useEffect(() => {
+    if (tables.length > 0) inputRef.current?.focus()
+  }, [tables])
+
   const handleSend = () => {
     if (isWorking || !draft.trim()) return
-    chat.ask(draft.trim())
+    chat.send(draft.trim())
     setDraft('')
   }
 
@@ -28,7 +34,29 @@ export function Composer() {
   return (
     <div className="chat-footer">
       <div className="chat-composer">
+        {tables.length > 0 && (
+          <Flex asChild gap="1" wrap="wrap" mb="2">
+            <ul aria-label="Tables in this question">
+              {tables.map((table) => (
+                <Badge asChild key={`${table.database}.${table.name}`} size="2">
+                  <li title={`${table.name} in ${table.database}`}>
+                    @{shortTableName(table.name)}
+                    <button
+                      type="button"
+                      className="chat-tag-remove"
+                      aria-label={`Remove ${table.name}`}
+                      onClick={() => chat.removeTable(table)}
+                    >
+                      <Cross2Icon width="12" height="12" />
+                    </button>
+                  </li>
+                </Badge>
+              ))}
+            </ul>
+          </Flex>
+        )}
         <textarea
+          ref={inputRef}
           aria-label="Ask about your data"
           placeholder="Ask about your data"
           rows={2}

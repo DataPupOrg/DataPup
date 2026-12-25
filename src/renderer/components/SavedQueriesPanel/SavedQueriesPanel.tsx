@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Box, Flex, Text, ScrollArea, TextField, Button, Badge } from '@radix-ui/themes'
 import { BookmarkIcon, CopyIcon, PlayIcon, TrashIcon } from '@radix-ui/react-icons'
+import { ConfirmDialog } from '../ConfirmDialog'
 import './SavedQueriesPanel.css'
 
 export interface SavedQuery {
@@ -28,6 +29,7 @@ export function SavedQueriesPanel({
   const [queries, setQueries] = useState<SavedQuery[]>([])
   const [searchTerm, setSearchTerm] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [queryToDelete, setQueryToDelete] = useState<SavedQuery | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [connectionType, setConnectionType] = useState<string | undefined>()
 
@@ -64,17 +66,14 @@ export function SavedQueriesPanel({
     }
   }
 
-  const handleDelete = async (id: number, e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (confirm('Are you sure you want to delete this saved query?')) {
-      try {
-        const result = await window.api.savedQueries.delete(id)
-        if (result.success) {
-          setQueries(queries.filter((query) => query.id !== id))
-        }
-      } catch (error) {
-        console.error('Failed to delete saved query:', error)
+  const handleDelete = async (id: number) => {
+    try {
+      const result = await window.api.savedQueries.delete(id)
+      if (result.success) {
+        setQueries(queries.filter((query) => query.id !== id))
       }
+    } catch (error) {
+      console.error('Failed to delete saved query:', error)
     }
   }
 
@@ -133,7 +132,9 @@ export function SavedQueriesPanel({
         {filteredQueries.length === 0 ? (
           <Flex align="center" justify="center" p="4">
             <Text size="2" color="gray">
-              {searchTerm ? 'No matching queries found' : 'No saved queries yet'}
+              {searchTerm
+                ? 'No matching queries found'
+                : 'Press Ctrl+S or ⌘S in the editor to save a query.'}
             </Text>
           </Flex>
         ) : (
@@ -184,7 +185,10 @@ export function SavedQueriesPanel({
                       <Button
                         size="1"
                         variant="ghost"
-                        onClick={(e) => handleDelete(query.id, e)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setQueryToDelete(query)
+                        }}
                         className="action-button"
                       >
                         <TrashIcon />
@@ -216,6 +220,19 @@ export function SavedQueriesPanel({
           </Box>
         )}
       </ScrollArea>
+
+      {queryToDelete && (
+        <ConfirmDialog
+          isOpen
+          onOpenChange={() => setQueryToDelete(null)}
+          title={`Delete ${queryToDelete.name}?`}
+          cancelLabel="Keep it"
+          confirmLabel="Delete"
+          onConfirm={() => handleDelete(queryToDelete.id)}
+        >
+          This removes the saved query from this computer.
+        </ConfirmDialog>
+      )}
     </Flex>
   )
 }

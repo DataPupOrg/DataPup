@@ -1,5 +1,6 @@
 import { BaseDatabaseManager } from './base'
 import { errorMessage } from './errors'
+import { QueryQueue } from './queryQueue'
 import {
   DatabaseConfig,
   ConnectionResult,
@@ -35,6 +36,7 @@ interface MySQLConnection {
   client: any // mysql2.Connection instance
   isConnected: boolean
   lastUsed: Date
+  queue: QueryQueue
 }
 
 class MySQLManager extends BaseDatabaseManager {
@@ -95,7 +97,15 @@ class MySQLManager extends BaseDatabaseManager {
         },
         client,
         isConnected: true,
-        lastUsed: new Date()
+        lastUsed: new Date(),
+        queue: new QueryQueue(async () => {
+          const canceller = await mysql.createConnection(connectionConfig)
+          try {
+            await canceller.query(`KILL QUERY ${client.threadId}`)
+          } finally {
+            await canceller.end()
+          }
+        })
       }
 
       this.connections.set(connectionId, connection)
@@ -181,7 +191,7 @@ class MySQLManager extends BaseDatabaseManager {
     return super.quoteString(value.replace(/\\/g, '\\\\'))
   }
 
-  async query(connectionId: string, sql: string, _queryId?: string): Promise<QueryResult> {
+  async query(connectionId: string, sql: string, queryId?: string): Promise<QueryResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
       return {
@@ -203,7 +213,7 @@ class MySQLManager extends BaseDatabaseManager {
       connection.lastUsed = new Date()
 
       // Execute query
-      const [rows] = await connection.client.execute(sql)
+      const [rows] = await connection.queue.run<any>(() => connection.client.execute(sql), queryId)
 
       // Determine query type
       const queryType = this.detectQueryType(sql)
@@ -223,6 +233,16 @@ class MySQLManager extends BaseDatabaseManager {
         error: error.message
       }
     }
+  }
+
+  async cancelQuery(
+    connectionId: string,
+    queryId: string
+  ): Promise<{ success: boolean; message: string }> {
+    const cancelled = await this.connections.get(connectionId)?.queue.cancel(queryId)
+    return cancelled
+      ? { success: true, message: 'Query cancelled' }
+      : { success: false, message: 'The query is no longer running' }
   }
 
   async getDatabases(connectionId: string): Promise<DatabasesResult> {
@@ -477,15 +497,22 @@ class MySQLManager extends BaseDatabaseManager {
       }
     }
 
+    return connection.queue.run(() => this.runBulkOperations(connection.client, operations))
+  }
+
+  private async runBulkOperations(
+    client: any,
+    operations: BulkOperation[]
+  ): Promise<BulkOperationResult> {
     const results: QueryResult[] = []
 
     try {
-      await connection.client.beginTransaction()
+      await client.beginTransaction()
 
       for (const operation of operations) {
         try {
           const { sql, params } = this.buildBulkStatement(operation)
-          const [result] = await connection.client.execute(sql, params)
+          const [result] = await client.execute(sql, params)
           results.push({
             success: true,
             message: `${operation.type} operation succeeded`,
@@ -501,14 +528,14 @@ class MySQLManager extends BaseDatabaseManager {
       }
 
       if (results.some((result) => !result.success)) {
-        await connection.client.rollback()
+        await client.rollback()
         return { success: false, results, error: 'Some operations failed' }
       }
 
-      await connection.client.commit()
+      await client.commit()
       return { success: true, results }
     } catch (error: any) {
-      await connection.client.rollback()
+      await client.rollback()
       return { success: false, results, error: error.message }
     }
   }

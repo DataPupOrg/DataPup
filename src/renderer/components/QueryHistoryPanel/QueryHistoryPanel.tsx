@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Box, Flex, Text, ScrollArea, TextField, Badge, Button } from '@radix-ui/themes'
 import { ClockIcon, CopyIcon, PlayIcon, TrashIcon } from '@radix-ui/react-icons'
+import { ConfirmDialog } from '../ConfirmDialog'
 import './QueryHistoryPanel.css'
 
 export interface QueryHistoryEntry {
@@ -30,6 +31,7 @@ export function QueryHistoryPanel({
   const [history, setHistory] = useState<QueryHistoryEntry[]>([])
   const [searchTerm, setSearchTerm] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [isClearing, setIsClearing] = useState(false)
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
   useEffect(() => {
@@ -66,15 +68,13 @@ export function QueryHistoryPanel({
   }
 
   const handleClear = async () => {
-    if (confirm('Are you sure you want to clear all query history for this connection?')) {
-      try {
-        const result = await window.api.queryHistory.clear(connectionId)
-        if (result.success) {
-          setHistory([])
-        }
-      } catch (error) {
-        console.error('Failed to clear history:', error)
+    try {
+      const result = await window.api.queryHistory.clear(connectionId)
+      if (result.success) {
+        setHistory([])
       }
+    } catch (error) {
+      console.error('Failed to clear history:', error)
     }
   }
 
@@ -131,8 +131,13 @@ export function QueryHistoryPanel({
               Query History
             </Text>
           </Flex>
-          <Button size="1" variant="ghost" onClick={handleClear} disabled={history.length === 0}>
-            Clear All
+          <Button
+            size="1"
+            variant="ghost"
+            onClick={() => setIsClearing(true)}
+            disabled={history.length === 0}
+          >
+            Clear all
           </Button>
         </Flex>
 
@@ -149,7 +154,7 @@ export function QueryHistoryPanel({
         {filteredHistory.length === 0 ? (
           <Flex align="center" justify="center" p="4">
             <Text size="2" color="gray">
-              {searchTerm ? 'No matching queries found' : 'No query history yet'}
+              {searchTerm ? 'No matching queries found' : 'Queries you run show up here.'}
             </Text>
           </Flex>
         ) : (
@@ -236,6 +241,17 @@ export function QueryHistoryPanel({
           </Box>
         )}
       </ScrollArea>
+
+      <ConfirmDialog
+        isOpen={isClearing}
+        onOpenChange={setIsClearing}
+        title="Clear the query history?"
+        cancelLabel="Keep it"
+        confirmLabel="Clear history"
+        onConfirm={handleClear}
+      >
+        This forgets every query you ran on this connection. Saved queries stay.
+      </ConfirmDialog>
     </Flex>
   )
 }

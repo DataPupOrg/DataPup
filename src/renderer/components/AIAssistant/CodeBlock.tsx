@@ -18,7 +18,7 @@ export function CodeBlock({ code, language }: { code: string; language: string }
       language={language}
       style={theme.appearance === 'dark' ? oneDark : oneLight}
       customStyle={blockStyle}
-      codeTagProps={{ style: { background: 'none' } }}
+      codeTagProps={{ style: { background: 'none', fontFamily: 'var(--code-font-family)' } }}
     >
       {code}
     </SyntaxHighlighter>

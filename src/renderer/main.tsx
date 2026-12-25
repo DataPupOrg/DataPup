@@ -1,6 +1,8 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import '@radix-ui/themes/styles.css'
+import '@fontsource-variable/figtree'
+import '@fontsource-variable/jetbrains-mono'
 import { ThemeProvider } from './lib/theme/ThemeProvider'
 import './lib/monaco'
 import App from './App'

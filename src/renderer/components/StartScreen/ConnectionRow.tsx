@@ -1,20 +1,12 @@
 import { useState } from 'react'
-import {
-  AlertDialog,
-  Badge,
-  Button,
-  ContextMenu,
-  DropdownMenu,
-  Flex,
-  IconButton,
-  Text
-} from '@radix-ui/themes'
+import { Badge, Button, ContextMenu, DropdownMenu, Flex, IconButton, Text } from '@radix-ui/themes'
 import { DotsVerticalIcon } from '@radix-ui/react-icons'
 import type { ConnectionProblem } from '../../lib/connectionProblem'
 import { getDatabaseType } from '../../lib/databaseTypes'
 import { describeLastUsed } from '../../lib/lastUsed'
 import type { Connection } from '../../types/connection'
 import { Ball } from '../Biscuit'
+import { ConfirmDialog } from '../ConfirmDialog'
 import { ProblemCallout } from './ProblemCallout'
 
 export interface ConnectionAttempt {
@@ -157,27 +149,16 @@ export function ConnectionRow({
         </ProblemCallout>
       )}
 
-      <AlertDialog.Root open={isDeleting} onOpenChange={setIsDeleting}>
-        <AlertDialog.Content maxWidth="420px">
-          <AlertDialog.Title>Remove {connection.name}?</AlertDialog.Title>
-          <AlertDialog.Description size="2">
-            This removes the saved connection from this computer. The database itself is not
-            touched.
-          </AlertDialog.Description>
-          <Flex gap="3" mt="4" justify="end">
-            <AlertDialog.Cancel>
-              <Button variant="soft" color="gray">
-                Keep it
-              </Button>
-            </AlertDialog.Cancel>
-            <AlertDialog.Action>
-              <Button color="red" onClick={() => onDelete(connection)}>
-                Remove
-              </Button>
-            </AlertDialog.Action>
-          </Flex>
-        </AlertDialog.Content>
-      </AlertDialog.Root>
+      <ConfirmDialog
+        isOpen={isDeleting}
+        onOpenChange={setIsDeleting}
+        title={`Remove ${connection.name}?`}
+        cancelLabel="Keep it"
+        confirmLabel="Remove"
+        onConfirm={() => onDelete(connection)}
+      >
+        This removes the saved connection from this computer. The database itself is not touched.
+      </ConfirmDialog>
     </li>
   )
 }

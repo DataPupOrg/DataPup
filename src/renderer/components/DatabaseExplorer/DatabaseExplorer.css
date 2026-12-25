@@ -18,6 +18,7 @@
   border-radius: var(--radius-2);
   background: var(--gray-1);
   color: var(--gray-12);
+  font-family: inherit;
   font-size: 12px;
   transition: all 0.2s;
 }
@@ -94,6 +95,16 @@
 
 .object-name {
   transition: color 0.2s;
+}
+
+.object-ask {
+  flex-shrink: 0;
+  margin: 0 4px 0 auto;
+}
+
+/* The scroll area is as wide as its longest row otherwise, which pushes the button out of view. */
+.explorer-content .rt-ScrollAreaViewport > * {
+  width: 100%;
 }
 
 .database-item:active {

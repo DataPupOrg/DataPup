@@ -254,6 +254,14 @@
   border-color: var(--accent-8);
 }
 
+.chat-tag-remove {
+  display: flex;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
 .chat-composer textarea {
   display: block;
   width: 100%;

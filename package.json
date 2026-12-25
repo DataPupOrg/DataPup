@@ -89,6 +89,8 @@
   "dependencies": {
     "@clickhouse/client": "^1.11.2",
     "@duckdb/node-api": "^2.0.1-r.2",
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@google/generative-ai": "^0.24.1",
     "@langchain/anthropic": "^1.6.12",
     "@langchain/classic": "^1.0.68",
