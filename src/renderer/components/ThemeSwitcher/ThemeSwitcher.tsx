@@ -1,4 +1,4 @@
-import { DropdownMenu, Button, Flex, Text, Badge, Box } from '@radix-ui/themes'
+import { DropdownMenu, Button, Flex, Text } from '@radix-ui/themes'
 import { useTheme } from '../../hooks/useTheme'
 import { Tooltip } from '../ui'
 

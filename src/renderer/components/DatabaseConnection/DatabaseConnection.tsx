@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Button, Input, Label, Dialog, Flex, Select, Text, Card } from '../ui'
+import { Button, Label, Dialog, Flex, Select, Text, Card } from '../ui'
 import { TextField, Checkbox } from '@radix-ui/themes'
 import './DatabaseConnection.css'
 
@@ -33,8 +33,6 @@ export function DatabaseConnection({
     secure: false,
     readonly: false
   })
-  const [availableDatabases, setAvailableDatabases] = useState<string[]>([])
-  const [isDiscoveringDatabases, setIsDiscoveringDatabases] = useState(false)
 
   // Populate form with existing connection data when editing
   useEffect(() => {
@@ -44,7 +42,8 @@ export function DatabaseConnection({
         label: editingConnection.name || '',
         host: editingConnection.host || 'localhost',
         port: editingConnection.port?.toString() || '8123',
-        database: editingConnection.database || (editingConnection.type === 'mysql' ? '' : 'default'),
+        database:
+          editingConnection.database || (editingConnection.type === 'mysql' ? '' : 'default'),
         username: editingConnection.username || 'default',
         password: '', // Don't populate password for security
         secure: editingConnection.secure || false,
@@ -144,7 +143,6 @@ export function DatabaseConnection({
         })
 
         if (updateResult.success) {
-          console.log('Connection updated:', updateResult)
           resetForm()
           // Notify parent component with updated connection
           if (onConnectionSuccess) {
@@ -175,7 +173,6 @@ export function DatabaseConnection({
         })
 
         if (result.success) {
-          console.log('Connected:', result.message)
           resetForm()
           // Notify parent component
           if (onConnectionSuccess && result.connectionId) {
@@ -208,66 +205,6 @@ export function DatabaseConnection({
     } finally {
       setIsConnecting(false)
     }
-  }
-
-  const handleDiscoverDatabases = async () => {
-    try {
-      setIsDiscoveringDatabases(true)
-      setAvailableDatabases([])
-
-      // Test connection first
-      const testResult = await window.api.database.testConnection({
-        type: dbType,
-        ...connectionData,
-        port: parseInt(connectionData.port)
-      })
-
-      if (testResult.success) {
-        // If test succeeds, try to get databases
-        const result = await window.api.database.connect({
-          type: dbType,
-          ...connectionData,
-          port: parseInt(connectionData.port),
-          saveConnection: false
-        })
-
-        if (result.success && result.connectionId) {
-          const databasesResult = await window.api.database.getDatabases(result.connectionId)
-          if (databasesResult.success && databasesResult.databases) {
-            setAvailableDatabases(databasesResult.databases)
-          }
-          // Disconnect the test connection
-          await window.api.database.disconnect(result.connectionId)
-        }
-      }
-    } catch (error) {
-      console.error('Error discovering databases:', error)
-    } finally {
-      setIsDiscoveringDatabases(false)
-    }
-  }
-
-  const getDefaultPort = (type: string) => {
-    switch (type) {
-      case 'clickhouse':
-        return '8123'
-      case 'postgresql':
-        return '5432'
-      case 'mysql':
-        return '3306'
-      case 'sqlite':
-        return ''
-      default:
-        return '5432'
-    }
-  }
-
-  const handleDbTypeChange = (type: string) => {
-    setDbType(type)
-    setConnectionData((prev) => ({
-      ...prev,
-      port: getDefaultPort(type)
-    }))
   }
 
   const resetForm = () => {
@@ -395,7 +332,8 @@ export function DatabaseConnection({
                 }
               />
               <Label htmlFor="secure-connection" size="2">
-                Use secure connection ({dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
+                Use secure connection (
+                {dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
               </Label>
             </Flex>
           </Flex>
@@ -570,7 +508,8 @@ export function DatabaseConnection({
                 }
               />
               <Label htmlFor="secure-connection-dialog" size="2">
-                Use secure connection ({dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
+                Use secure connection (
+                {dbType === 'clickhouse' ? 'HTTPS' : dbType === 'mysql' ? 'SSL/TLS' : 'SSL'})
               </Label>
             </Flex>
           </Flex>

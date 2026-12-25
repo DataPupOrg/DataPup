@@ -77,6 +77,34 @@ export interface TableSchema {
   uniqueKeys: string[][]
 }
 
+export interface DatabasesResult {
+  success: boolean
+  databases?: string[]
+  message: string
+  error?: string
+}
+
+export interface TablesResult {
+  success: boolean
+  tables?: string[]
+  message: string
+  error?: string
+}
+
+export interface TableColumnsResult {
+  success: boolean
+  schema?: any[]
+  message: string
+  error?: string
+}
+
+export interface TableSchemaResult {
+  success: boolean
+  schema?: TableSchema
+  message: string
+  error?: string
+}
+
 export interface TransactionHandle {
   id: string
   commit: () => Promise<void>
@@ -169,23 +197,18 @@ export interface DatabaseManagerInterface {
   ): Promise<DeleteResult>
 
   // Metadata operations
-  getDatabases(
-    connectionId: string
-  ): Promise<{ success: boolean; databases?: string[]; message: string }>
-  getTables(
-    connectionId: string,
-    database?: string
-  ): Promise<{ success: boolean; tables?: string[]; message: string }>
+  getDatabases(connectionId: string): Promise<DatabasesResult>
+  getTables(connectionId: string, database?: string): Promise<TablesResult>
   getTableSchema(
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: any[]; message: string }>
+  ): Promise<TableColumnsResult>
   getTableFullSchema(
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: TableSchema; message: string }>
+  ): Promise<TableSchemaResult>
 
   // Connection info
   getConnectionInfo(
