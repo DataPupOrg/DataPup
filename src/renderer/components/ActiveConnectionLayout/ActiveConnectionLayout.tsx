@@ -92,7 +92,12 @@ export function ActiveConnectionLayout({
   ): Promise<QueryExecutionResult> => queryWorkspaceRef.current.runFromChat(blockId, query, title)
 
   return (
-    <ChatProvider key={connectionId} connectionId={connectionId} onRunQuery={handleRunFromChat}>
+    <ChatProvider
+      key={connectionId}
+      connectionId={connectionId}
+      onRunQuery={handleRunFromChat}
+      onShowChat={() => setIsChatOpen(true)}
+    >
       <Box className="active-connection-layout">
         {/* Header bar */}
         <Flex className="connection-header" justify="between" align="center" p="2">

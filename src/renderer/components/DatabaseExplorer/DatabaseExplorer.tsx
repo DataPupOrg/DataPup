@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Box, Flex, ScrollArea, Text, Button } from '@radix-ui/themes'
 import { Badge, Skeleton } from '../ui'
+import { shortTableName } from '../../lib/chat/tables'
+import { AskButton } from './AskButton'
 import './DatabaseExplorer.css'
 import { ReloadIcon, ChevronRightIcon, ChevronDownIcon, TableIcon } from '@radix-ui/react-icons'
 
@@ -352,14 +354,15 @@ export function DatabaseExplorer({ connectionId, onTableDoubleClick }: DatabaseE
                           <Box style={{ display: 'flex', alignItems: 'center' }}>
                             {getObjectIcon(obj.type)}
                           </Box>
-                          <Text size="1" className="object-name">
-                            {obj.name}
+                          <Text size="1" className="object-name" truncate title={obj.name}>
+                            {shortTableName(obj.name)}
                           </Text>
                           {obj.type !== 'table' && (
                             <Badge size="1" color={getObjectColor(obj.type) as any}>
                               {obj.type}
                             </Badge>
                           )}
+                          {obj.type === 'table' && <AskButton database={db.name} name={obj.name} />}
                         </Flex>
 
                         {obj.loading && (

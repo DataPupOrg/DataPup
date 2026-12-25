@@ -52,5 +52,7 @@ export interface QueryExecutionResult {
   isDML?: boolean
   queryType?: 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE' | 'DDL' | 'SYSTEM' | 'OTHER'
   totalRows?: number // Total rows available (for pagination)
+  /** Set when the user cancelled the query. */
+  cancelled?: { sql: string }
   hasMore?: boolean // Indicates if there are more rows beyond current result set
 }

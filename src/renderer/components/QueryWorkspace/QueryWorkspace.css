@@ -161,29 +161,6 @@
   height: 3px;
 }
 
-/* Spinner animation */
-.spinner {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--gray-6);
-  border-radius: 50%;
-  border-top-color: var(--accent-9);
-  animation: spin 0.8s linear infinite;
-  margin-right: 4px;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Export buttons hover effect */
-.results-header button:hover {
-  background: var(--gray-3);
-}
-
 /* Button cursor styles */
 .editor-header button,
 .results-header button {

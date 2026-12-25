@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { CheckIcon, ChevronDownIcon, Cross2Icon } from '@radix-ui/react-icons'
 import { Button, Callout, Flex, Spinner, Text } from '@radix-ui/themes'
 import { useChatContext } from '../../contexts/ChatContext'
+import { useSecondsSince } from '../../hooks/useSecondsSince'
 import { describeActivity, describeError, describeStep } from '../../lib/chat/describe'
 import { findProvider } from '../../lib/chat/models'
 import type { ChatTurn, ToolStep } from '../../lib/chat/turns'
@@ -12,14 +13,7 @@ import { Answer } from './Answer'
 const SHOW_SECONDS_AFTER = 5
 
 function Activity({ turn }: { turn: ChatTurn }) {
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-
-  const seconds = Math.floor((now - turn.startedAt) / 1000)
+  const seconds = useSecondsSince(turn.startedAt)
 
   return (
     <Flex align="center" gap="2" className="chat-activity">

@@ -8,6 +8,7 @@ import React, {
   useState
 } from 'react'
 import { findProvider, resolveModel, type AIProvider } from '../lib/chat/models'
+import { askAboutTables, isSameTable, type TableRef } from '../lib/chat/tables'
 import { turnsReducer, type ChatTurn } from '../lib/chat/turns'
 import type { TakeawayResponse } from '../../shared/takeaway'
 import type { QueryExecutionResult } from '../types/tabs'
@@ -49,6 +50,14 @@ interface ChatContextType {
   setModel: (model: string) => void
   setIsEditingKey: (editing: boolean) => void
   saveApiKey: (key: string) => Promise<boolean>
+  /** Tables that go with the next question. */
+  tables: TableRef[]
+  /** Adds a table to the next question and shows the chat. */
+  addTable: (table: TableRef) => void
+  removeTable: (table: TableRef) => void
+  /** Sends what was typed, together with the tables. */
+  send: (question: string) => void
+  showChat: () => void
   /** Asks a question. `prompt` is what the model gets when it differs from what is shown. */
   ask: (question: string, prompt?: string) => void
   retry: (turn: ChatTurn) => void
@@ -71,14 +80,21 @@ interface ChatProviderProps {
   children: React.ReactNode
   connectionId: string
   onRunQuery: (blockId: string, sql: string, title: string) => Promise<QueryExecutionResult>
+  onShowChat: () => void
 }
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : 'Unknown error occurred'
 
-export function ChatProvider({ children, connectionId, onRunQuery }: ChatProviderProps) {
+export function ChatProvider({
+  children,
+  connectionId,
+  onRunQuery,
+  onShowChat
+}: ChatProviderProps) {
   const [turns, dispatch] = useReducer(turnsReducer, [])
   const [runs, setRuns] = useState<Record<string, QueryRun>>({})
+  const [tables, setTables] = useState<TableRef[]>([])
   const [provider, setProviderState] = useState<AIProvider>(
     () => findProvider(localStorage.getItem(PROVIDER_KEY) ?? '')?.id ?? 'openai'
   )
@@ -202,6 +218,20 @@ export function ChatProvider({ children, connectionId, onRunQuery }: ChatProvide
     }
   }
 
+  const addTable = (table: TableRef) => {
+    setTables((prev) => [...prev.filter((other) => !isSameTable(other, table)), table])
+    onShowChat()
+  }
+
+  const removeTable = (table: TableRef) =>
+    setTables((prev) => prev.filter((other) => !isSameTable(other, table)))
+
+  const send = (text: string) => {
+    const { question, prompt } = askAboutTables(text, tables)
+    setTables([])
+    void ask(question, prompt)
+  }
+
   const retry = (turn: ChatTurn) => {
     if (activeRequest.current) return
     dispatch({ type: 'remove', id: turn.id })
@@ -272,6 +302,10 @@ export function ChatProvider({ children, connectionId, onRunQuery }: ChatProvide
     }
     if (chat !== chatCount.current) return
 
+    if (result.cancelled) {
+      setRuns(({ [blockId]: _cancelled, ...rest }) => rest)
+      return
+    }
     if (!result.success) {
       updateRun(blockId, { status: 'failed', error: result.error || result.message })
       return
@@ -300,6 +334,11 @@ export function ChatProvider({ children, connectionId, onRunQuery }: ChatProvide
     setModel,
     setIsEditingKey,
     saveApiKey,
+    tables,
+    addTable,
+    removeTable,
+    send,
+    showChat: onShowChat,
     ask,
     retry,
     stop: cancelActive,

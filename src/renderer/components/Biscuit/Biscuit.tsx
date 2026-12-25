@@ -1,6 +1,6 @@
 import './Biscuit.css'
 
-export type BiscuitMood = 'idle' | 'look' | 'fetch' | 'happy' | 'puzzled'
+export type BiscuitMood = 'idle' | 'look' | 'fetch' | 'happy' | 'puzzled' | 'asleep'
 
 interface BiscuitProps {
   mood?: BiscuitMood
@@ -29,6 +29,17 @@ function Eyes({ mood }: { mood: BiscuitMood }) {
         fill="none"
         stroke={DARK}
         strokeWidth="4"
+        strokeLinecap="round"
+      />
+    )
+  }
+  if (mood === 'asleep') {
+    return (
+      <path
+        d="M36 49Q42 55 48 49M72 49Q78 55 84 49"
+        fill="none"
+        stroke={DARK}
+        strokeWidth="3.5"
         strokeLinecap="round"
       />
     )
@@ -114,6 +125,16 @@ export function Biscuit({ mood = 'idle', size = 40, hasPaws = false }: BiscuitPr
           />
         )}
       </g>
+      {mood === 'asleep' && (
+        <path
+          d="M94 14H104L94 26H104M108 -2H115L108 6H115"
+          fill="none"
+          stroke="var(--gray-9)"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
       {hasPaws && (
         <g fill={CREAM} stroke="#c98a4b" strokeWidth="2" strokeLinecap="round">
           <rect x="16" y="98" width="28" height="21" rx="10.5" />

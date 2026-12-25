@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   Box,
   Button,
+  Callout,
   Flex,
   Text,
   Select,
@@ -24,6 +25,10 @@ import { Skeleton, Pagination } from '../ui'
 import { TableFilter, QueryExecutionResult } from '../../types/tabs'
 import { exportToCSV, exportToJSON } from '../../utils/exportData'
 import { shiftCellKeys, shiftRowKeys, shiftRowSet } from '../../utils/rowIndexes'
+import { plural } from '../../utils/plural'
+import { shortTableName } from '../../lib/chat/tables'
+import { ConfirmDialog } from '../ConfirmDialog'
+import { EmptyState } from '../EmptyState'
 import './TableView.css'
 import { v4 as uuidv4 } from 'uuid'
 import Editor from '@monaco-editor/react'
@@ -69,6 +74,8 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const [sortConfig, setSortConfig] = useState<{ column: string; direction: 'asc' | 'desc' }[]>([])
   const [deletedRows, setDeletedRows] = useState<Set<number>>(new Set())
   const [clonedRows, setClonedRows] = useState<Map<number, any>>(new Map())
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
+  const [saveProblem, setSaveProblem] = useState<{ title: string; detail: string } | null>(null)
   const [supportsTransactions, setSupportsTransactions] = useState(false)
   const [isJsonViewerOpen, setIsJsonViewerOpen] = useState(false)
   const [jsonEditorError, setJsonEditorError] = useState<string | null>(null)
@@ -114,8 +121,13 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   // Handle keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isConfirmingDelete) return
+
+      // Delete and Ctrl/Cmd+A belong to the text field that has the focus
+      const isTyping = (e.target as HTMLElement).closest('input, textarea') !== null
+
       // Delete selected rows when Delete key is pressed
-      if (e.key === 'Delete' && selectedRows.size > 0 && !isReadOnly && !editingCell) {
+      if (e.key === 'Delete' && selectedRows.size > 0 && !isReadOnly && !isTyping) {
         e.preventDefault()
         selectedRows.forEach((rowIndex) => markRowForDeletion(rowIndex))
       }
@@ -126,7 +138,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
         e.key === 'd' &&
         selectedRows.size === 1 &&
         !isReadOnly &&
-        !editingCell
+        !isTyping
       ) {
         e.preventDefault()
         const selectedRow = Array.from(selectedRows)[0]
@@ -142,7 +154,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       }
 
       // Select all rows when Ctrl/Cmd+A is pressed
-      if ((e.ctrlKey || e.metaKey) && e.key === 'a' && !editingCell) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'a' && !isTyping) {
         e.preventDefault()
         const allIndices = new Set(result?.data?.map((_, i) => i) || [])
         setSelectedRows(allIndices)
@@ -151,7 +163,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedRows, isReadOnly, editingCell, result, editedCells, deletedRows, clonedRows])
+  }, [selectedRows, isReadOnly, isConfirmingDelete, result, editedCells, deletedRows, clonedRows])
 
   // Check if connection is read-only and supports transactions
   useEffect(() => {
@@ -198,6 +210,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const executeQuery = async () => {
     try {
       setIsLoading(true)
+      setSaveProblem(null)
       setSelectedRows(new Set())
       setEditedCells(new Map())
       setDeletedRows(new Set())
@@ -276,6 +289,12 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     setCurrentPage(1) // Reset to first page when filters change
   }
 
+  const clearFilters = () => {
+    setFilters([])
+    onFiltersChange([])
+    setCurrentPage(1)
+  }
+
   const toggleRowSelection = (index: number, event?: React.MouseEvent) => {
     const newSelected = new Set(selectedRows)
 
@@ -304,9 +323,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   }
 
   const markRowForDeletion = (index: number) => {
-    const newDeleted = new Set(deletedRows)
-    newDeleted.add(index)
-    setDeletedRows(newDeleted)
+    setDeletedRows((prev) => new Set(prev).add(index))
   }
 
   const cloneRow = (index: number) => {
@@ -357,12 +374,20 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     setEditingCell(null)
   }
 
-  const handleApplyChanges = async () => {
+  const updateCount = new Set(
+    [...editedCells.keys()]
+      .map((key) => parseInt(key.split('-')[0]))
+      .filter((index) => !clonedRows.has(index))
+  ).size
+  const changeCount = updateCount + deletedRows.size + clonedRows.size
+  // Rows that were only added here have nothing to delete in the database
+  const deleteCount = [...deletedRows].filter((index) => index < (result?.data?.length ?? 0)).length
+
+  const handleApplyChanges = async (isDeleteConfirmed = false) => {
     if (editedCells.size === 0 && deletedRows.size === 0 && clonedRows.size === 0) return
+    setSaveProblem(null)
 
     try {
-      setIsLoading(true)
-
       // Get primary keys
       const primaryKeys = await window.api.database.getPrimaryKeys(
         connectionId,
@@ -376,11 +401,21 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
           return clonedRows.has(rowIndex) || rowIndex === 0
         })
 
-        if (!hasOnlyInserts) {
-          alert('Cannot update or delete rows: Table has no primary keys defined')
+        if (!hasOnlyInserts || deleteCount > 0) {
+          setSaveProblem({
+            title: 'This table has no primary key',
+            detail:
+              'Without one there is no safe way to tell which rows to change. You can still change them with SQL in a query tab.'
+          })
           return
         }
       }
+
+      if (deleteCount > 0 && !isDeleteConfirmed) {
+        setIsConfirmingDelete(true)
+        return
+      }
+      setIsLoading(true)
 
       // Build bulk operations
       const operations: Array<{
@@ -478,13 +513,17 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       } else {
         const failures = bulkResult.results.filter((r) => !r.success)
         const reason = failures[0]?.error || failures[0]?.message || bulkResult.error
-        alert(`Failed to apply ${failures.length} operation(s): ${reason || 'Unknown error'}`)
+        setSaveProblem({
+          title: supportsTransactions ? 'Nothing was saved' : 'Some changes were not saved',
+          detail: `${reason || 'The database gave no reason'}. Your changes are still marked below.`
+        })
       }
     } catch (error) {
       console.error('Error applying changes:', error)
-      alert(
-        'Failed to apply changes: ' + (error instanceof Error ? error.message : 'Unknown error')
-      )
+      setSaveProblem({
+        title: 'The changes were not saved',
+        detail: error instanceof Error ? error.message : 'Unknown error'
+      })
     } finally {
       setIsLoading(false)
     }
@@ -554,7 +593,39 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
           </Flex>
         )
       }
-      return <Text color="gray">No data returned</Text>
+      if (validFilters.length > 0) {
+        return (
+          <EmptyState
+            mood="asleep"
+            title="No rows matched"
+            actions={
+              <Button size="2" variant="soft" onClick={clearFilters}>
+                {filters.length === 1 ? 'Remove the filter' : 'Remove the filters'}
+              </Button>
+            }
+          >
+            Nothing in {shortTableName(tableName)} fits{' '}
+            {filters.length === 1 ? 'that filter' : 'those filters'}.
+          </EmptyState>
+        )
+      }
+      return (
+        <EmptyState
+          mood="asleep"
+          title={`${shortTableName(tableName)} is empty`}
+          actions={
+            !isReadOnly && (
+              <Button size="2" variant="soft" onClick={handleAddRow}>
+                Add a row
+              </Button>
+            )
+          }
+        >
+          {isReadOnly
+            ? 'There are no rows in it yet.'
+            : 'Add the first row here, or insert some with SQL.'}
+        </EmptyState>
+      )
     }
 
     const columns = Object.keys(data[0])
@@ -602,7 +673,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
         if (isJsonObject) {
           const jsonString = JSON.stringify(displayValue)
           return (
-            <Text size="1" color="gray" style={{ fontFamily: 'monospace' }}>
+            <Text size="1" color="gray" style={{ fontFamily: 'var(--code-font-family)' }}>
               {jsonString.length > 50 ? `${jsonString.substring(0, 50)}...` : jsonString}
             </Text>
           )
@@ -939,21 +1010,11 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                       {clonedRows.size} to insert
                     </Badge>
                   )}
-                  {(() => {
-                    // Count edited rows (excluding cloned rows which are inserts)
-                    const editedRowsSet = new Set<number>()
-                    editedCells.forEach((_, key) => {
-                      const rowIndex = parseInt(key.split('-')[0])
-                      if (!clonedRows.has(rowIndex)) {
-                        editedRowsSet.add(rowIndex)
-                      }
-                    })
-                    return editedRowsSet.size > 0 ? (
-                      <Badge size="1" variant="soft" color="blue">
-                        {editedRowsSet.size} to update
-                      </Badge>
-                    ) : null
-                  })()}
+                  {updateCount > 0 && (
+                    <Badge size="1" variant="soft" color="blue">
+                      {updateCount} to update
+                    </Badge>
+                  )}
                 </>
               )}
             </Flex>
@@ -975,23 +1036,12 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                     <Button
                       size="1"
                       variant="solid"
-                      onClick={handleApplyChanges}
+                      onClick={() => handleApplyChanges()}
                       disabled={isLoading}
                       title="Apply all pending changes"
                     >
                       <CheckIcon />
-                      Apply Changes (
-                      {(() => {
-                        const editedRowsSet = new Set<number>()
-                        editedCells.forEach((_, key) => {
-                          const rowIndex = parseInt(key.split('-')[0])
-                          if (!clonedRows.has(rowIndex)) {
-                            editedRowsSet.add(rowIndex)
-                          }
-                        })
-                        return editedRowsSet.size + deletedRows.size + clonedRows.size
-                      })()}
-                      )
+                      Apply Changes ({changeCount})
                     </Button>
                   )}
                 </>
@@ -1057,6 +1107,15 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
             </Flex>
           </Flex>
 
+          {saveProblem && (
+            <Callout.Root color="red" size="1" role="alert" m="2">
+              <Text size="2" weight="bold">
+                {saveProblem.title}
+              </Text>
+              <Text size="2">{saveProblem.detail}</Text>
+            </Callout.Root>
+          )}
+
           <Box className="results-content">
             {isLoading ? (
               <Flex direction="column" gap="2" p="4">
@@ -1075,7 +1134,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                     <Text size="2" color="red" weight="medium">
                       {result.message}
                     </Text>
-                    {result.error && (
+                    {result.error && result.error !== result.message && (
                       <Text size="1" color="red" mt="1" style={{ display: 'block' }}>
                         {result.error}
                       </Text>
@@ -1106,6 +1165,19 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
           )}
         </Box>
       </Flex>
+      <ConfirmDialog
+        isOpen={isConfirmingDelete}
+        onOpenChange={setIsConfirmingDelete}
+        title={`Delete ${plural(deleteCount, 'row')} from ${shortTableName(tableName)}?`}
+        cancelLabel={deleteCount === 1 ? 'Keep the row' : 'Keep the rows'}
+        confirmLabel={`Delete ${plural(deleteCount, 'row')}`}
+        typeToConfirm={{ label: 'Table name', value: shortTableName(tableName) }}
+        onCancel={() => setDeletedRows(new Set())}
+        onConfirm={() => handleApplyChanges(true)}
+      >
+        This can&apos;t be undone. Type the table name to confirm.
+        {changeCount > deletedRows.size && ' Your other changes are saved at the same time.'}
+      </ConfirmDialog>
       <Dialog.Root open={isJsonViewerOpen} onOpenChange={setIsJsonViewerOpen}>
         <Dialog.Content style={{ maxWidth: 600 }}>
           <Dialog.Title>

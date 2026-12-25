@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Callout, Flex, Text } from '@radix-ui/themes'
 import { useChatContext } from '../../contexts/ChatContext'
+import { plural } from '../../utils/plural'
 import { CodeBlock } from './CodeBlock'
 import { TakeawayNote } from './TakeawayNote'
 
@@ -11,9 +12,6 @@ interface QueryBlockProps {
   /** False while the query is still being written. */
   isComplete: boolean
 }
-
-const plural = (count: number, word: string) =>
-  `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`
 
 export function QueryBlock({ blockId, sql, title, isComplete }: QueryBlockProps) {
   const { runs, runQuery, ask, isWorking } = useChatContext()
