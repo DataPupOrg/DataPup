@@ -27,12 +27,14 @@ export function DatabaseConnection({
   const [isTesting, setIsTesting] = useState(false)
   const [hasTested, setHasTested] = useState(false)
   const [problem, setProblem] = useState<ConnectionProblem | null>(null)
+  const [hasKeychain, setHasKeychain] = useState(true)
   const [supportedTypes, setSupportedTypes] = useState<string[]>(['clickhouse'])
   const [connectionData, setConnectionData] = useState({
     label: '',
     ...getDatabaseType('clickhouse').defaults,
     password: '',
     secure: false,
+    allowSelfSigned: false,
     readonly: false
   })
 
@@ -48,6 +50,7 @@ export function DatabaseConnection({
         username: editingConnection.username || '',
         password: '', // Don't populate password for security
         secure: editingConnection.secure || false,
+        allowSelfSigned: editingConnection.allowSelfSigned || false,
         readonly: editingConnection.readonly || false
       })
       setSaveConnection(true)
@@ -67,6 +70,7 @@ export function DatabaseConnection({
       }
     }
     loadSupportedTypes()
+    window.api.secureStorage.hasKeychain().then(setHasKeychain).catch(console.error)
   }, [])
 
   const port = parseInt(connectionData.port) || 0
@@ -84,15 +88,12 @@ export function DatabaseConnection({
     clearResult()
     setIsTesting(true)
     try {
-      const testConfig = { type: dbType, ...connectionData, port }
-
-      // The form never shows the saved password, so an empty field means it is unchanged
-      if (editingConnection && !connectionData.password) {
-        const saved = await window.api.connections.getById(editingConnection.id)
-        testConfig.password = saved.connection?.password ?? ''
-      }
-
-      const result = await window.api.database.testConnection(testConfig)
+      const result = await window.api.database.testConnection({
+        type: dbType,
+        ...connectionData,
+        port,
+        savedId: editingConnection?.id
+      })
       if (result.success) setHasTested(true)
       else showFailure(result.error || result.message)
     } catch (error) {
@@ -162,7 +163,12 @@ export function DatabaseConnection({
   const handleDbTypeChange = (type: string) => {
     setDbType(type)
     clearResult()
-    setConnectionData((prev) => ({ ...prev, ...getDatabaseType(type).defaults, secure: false }))
+    setConnectionData((prev) => ({
+      ...prev,
+      ...getDatabaseType(type).defaults,
+      secure: false,
+      allowSelfSigned: false
+    }))
   }
 
   return (
@@ -236,6 +242,12 @@ export function DatabaseConnection({
                   Save this connection for future use
                 </Label>
               </Flex>
+            )}
+            {!hasKeychain && saveConnection && !getDatabaseType(dbType).fileExtensions && (
+              <Text size="1" color="gray">
+                This computer has no system keychain that DataPup can use. The password is encrypted
+                with a key stored in your user folder.
+              </Text>
             )}
           </Flex>
 

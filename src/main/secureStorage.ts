@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron'
 import { join } from 'path'
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs'
-import { createHash } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import { createPasswordCipher } from './passwordCipher'
 
 // The legacy key used to include the app version. Every release so far reported
@@ -18,6 +18,7 @@ interface DatabaseConnection {
   username: string
   password: string
   secure?: boolean
+  allowSelfSigned?: boolean
   readonly?: boolean
   createdAt: string
   lastUsed?: string
@@ -33,6 +34,7 @@ interface EncryptedConnection {
   username: string
   encryptedPassword: string
   secure?: boolean
+  allowSelfSigned?: boolean
   readonly?: boolean
   createdAt: string
   lastUsed?: string
@@ -48,7 +50,9 @@ class SecureStorage {
     // Use app-specific user data directory
     this.storagePath = join(app.getPath('userData'), 'connections.json')
 
-    this.cipher = createPasswordCipher(this.generateEncryptionKey(), safeStorage)
+    this.cipher = createPasswordCipher(this.generateEncryptionKey(), safeStorage, () =>
+      this.getLocalKey()
+    )
 
     // Ensure the directory exists
     const dir = join(app.getPath('userData'))
@@ -67,6 +71,18 @@ class SecureStorage {
       .digest('hex')
   }
 
+  private getLocalKey(): Buffer {
+    const path = join(app.getPath('userData'), 'local.key')
+    if (!existsSync(path)) {
+      writeFileSync(path, randomBytes(32).toString('hex'), PRIVATE_FILE)
+    }
+    return Buffer.from(readFileSync(path, 'utf8'), 'hex')
+  }
+
+  hasKeychain(): boolean {
+    return safeStorage.isEncryptionAvailable()
+  }
+
   private encrypt(text: string): string {
     return this.cipher.encrypt(text)
   }
@@ -76,15 +92,13 @@ class SecureStorage {
   }
 
   /**
-   * Re-encrypt values still in the legacy format with the OS keychain.
-   * Must run after the app is ready. Values that cannot be decrypted are
-   * left untouched.
+   * Re-encrypt values written by older releases, and values written before a
+   * keychain was available, with the best key available now. Must run after
+   * the app is ready. Values that cannot be decrypted are left untouched.
    */
-  migrateLegacyValues(): void {
-    if (!safeStorage.isEncryptionAvailable()) return
-
+  migrateStoredSecrets(): void {
     const reencrypt = (value: string): string => {
-      if (!this.cipher.isLegacy(value)) return value
+      if (!this.cipher.isOutdated(value)) return value
       try {
         return this.cipher.encrypt(this.cipher.decrypt(value))
       } catch {
@@ -147,6 +161,7 @@ class SecureStorage {
       username: connection.username,
       encryptedPassword: this.encrypt(connection.password),
       secure: connection.secure,
+      allowSelfSigned: connection.allowSelfSigned,
       readonly: connection.readonly,
       createdAt: connection.createdAt,
       lastUsed: connection.lastUsed
@@ -172,7 +187,13 @@ class SecureStorage {
     if (!conn) return null
 
     const { encryptedPassword, ...rest } = conn
-    return { ...rest, password: this.decrypt(encryptedPassword) }
+    try {
+      return { ...rest, password: this.decrypt(encryptedPassword) }
+    } catch {
+      throw new Error(
+        'The saved password can no longer be read. Edit the connection and enter it again.'
+      )
+    }
   }
 
   deleteConnection(id: string): boolean {
@@ -217,6 +238,7 @@ class SecureStorage {
       database: updates.database ?? existingConnection.database,
       username: updates.username ?? existingConnection.username,
       secure: updates.secure ?? existingConnection.secure,
+      allowSelfSigned: updates.allowSelfSigned ?? existingConnection.allowSelfSigned,
       readonly: updates.readonly ?? existingConnection.readonly
     }
 
@@ -256,6 +278,10 @@ class SecureStorage {
       console.error('Error saving generic storage:', error)
       throw error
     }
+  }
+
+  has(key: string): boolean {
+    return this.get(key) !== null
   }
 
   get(key: string): string | null {

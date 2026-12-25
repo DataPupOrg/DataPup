@@ -1,3 +1,4 @@
+import { Agent } from 'https'
 import { BaseDatabaseManager } from './base'
 import { errorMessage } from './errors'
 import {
@@ -61,7 +62,11 @@ class ClickHouseManager extends BaseDatabaseManager {
         password: config.password,
         database: config.database || undefined,
         request_timeout: config.timeout || 30000,
-        keep_alive: { enabled: true }
+        keep_alive: { enabled: true },
+        http_agent:
+          config.secure && config.allowSelfSigned
+            ? new Agent({ keepAlive: true, rejectUnauthorized: false })
+            : undefined
       }
 
       // Create and test the connection

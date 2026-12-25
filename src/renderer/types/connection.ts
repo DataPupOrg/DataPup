@@ -7,6 +7,7 @@ export interface Connection {
   database: string
   username: string
   secure?: boolean
+  allowSelfSigned?: boolean
   readonly?: boolean
   createdAt: string
   lastUsed?: string

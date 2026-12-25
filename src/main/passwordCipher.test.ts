@@ -4,6 +4,9 @@ import type { OsCipher } from './passwordCipher'
 
 const KEY_A = 'a'.repeat(64)
 const KEY_B = 'b'.repeat(64)
+const LOCAL_KEY = Buffer.alloc(32, 1)
+
+const getLocalKey = () => LOCAL_KEY
 
 const fakeKeychain = (available: boolean): OsCipher => ({
   isEncryptionAvailable: () => available,
@@ -12,46 +15,42 @@ const fakeKeychain = (available: boolean): OsCipher => ({
 })
 
 test('uses the keychain when it is available', () => {
-  const cipher = createPasswordCipher(KEY_A, fakeKeychain(true))
+  const cipher = createPasswordCipher(KEY_A, fakeKeychain(true), getLocalKey)
   const stored = cipher.encrypt('p@ss:word')
   expect(stored).toMatch(/^safe:/)
-  expect(cipher.isLegacy(stored)).toBe(false)
   expect(cipher.decrypt(stored)).toBe('p@ss:word')
 })
 
 test('keychain values do not depend on the legacy key', () => {
-  const stored = createPasswordCipher(KEY_A, fakeKeychain(true)).encrypt('secret')
-  expect(createPasswordCipher(KEY_B, fakeKeychain(true)).decrypt(stored)).toBe('secret')
+  const stored = createPasswordCipher(KEY_A, fakeKeychain(true), getLocalKey).encrypt('secret')
+  expect(createPasswordCipher(KEY_B, fakeKeychain(true), getLocalKey).decrypt(stored)).toBe(
+    'secret'
+  )
 })
 
-test('falls back to the legacy format without a keychain', () => {
-  const cipher = createPasswordCipher(KEY_A, fakeKeychain(false))
+test('uses the local key without a keychain', () => {
+  const cipher = createPasswordCipher(KEY_A, fakeKeychain(false), getLocalKey)
   const stored = cipher.encrypt('secret')
-  expect(stored).toMatch(/^[0-9a-f]{32}:[0-9a-f]+$/)
-  expect(cipher.isLegacy(stored)).toBe(true)
+  expect(stored).toMatch(/^local:/)
   expect(cipher.decrypt(stored)).toBe('secret')
+
+  const otherKey = createPasswordCipher(KEY_A, fakeKeychain(false), () => Buffer.alloc(32, 2))
+  expect(() => otherKey.decrypt(stored)).toThrow()
 })
 
-test('reads legacy values after the keychain becomes available', () => {
-  const stored = createPasswordCipher(KEY_A, fakeKeychain(false)).encrypt('secret')
-  expect(createPasswordCipher(KEY_A, fakeKeychain(true)).decrypt(stored)).toBe('secret')
-})
+test('knows which values to encrypt again', () => {
+  const withKeychain = createPasswordCipher(KEY_A, fakeKeychain(true), getLocalKey)
+  const without = createPasswordCipher(KEY_A, fakeKeychain(false), getLocalKey)
+  const outdated = (value: string) => [withKeychain.isOutdated(value), without.isOutdated(value)]
 
-test('legacy values written with another key are rejected or unreadable', () => {
-  const stored = createPasswordCipher(KEY_A, fakeKeychain(false)).encrypt('secret')
-  const other = createPasswordCipher(KEY_B, fakeKeychain(false))
-  let decrypted: string | undefined
-  try {
-    decrypted = other.decrypt(stored)
-  } catch {
-    decrypted = undefined
-  }
-  expect(decrypted).not.toBe('secret')
+  expect(outdated('safe:AA==')).toEqual([false, false])
+  expect(outdated('local:AA==')).toEqual([true, false])
+  expect(outdated('0707:abcd')).toEqual([true, true])
 })
 
 test('round-trips empty and unicode values in both formats', () => {
   for (const available of [true, false]) {
-    const cipher = createPasswordCipher(KEY_A, fakeKeychain(available))
+    const cipher = createPasswordCipher(KEY_A, fakeKeychain(available), getLocalKey)
     for (const value of ['', 'pässwörd 🔑']) {
       expect(cipher.decrypt(cipher.encrypt(value))).toBe(value)
     }
