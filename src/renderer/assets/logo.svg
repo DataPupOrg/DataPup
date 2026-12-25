@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <clipPath id="tile"><rect width="120" height="120" rx="27"/></clipPath>
+  <g clip-path="url(#tile)">
+    <rect width="120" height="120" fill="#3e63dd"/>
+    <g transform="translate(6 7) scale(.9)">
+    <path fill="#d99a58" d="M22 118C24 96 40 88 60 88C80 88 96 96 98 118V140H22Z"/>
+    <path fill="#1c2030" d="M34 90C50 99 70 99 86 90L89 98C78 105 71 107 60 117C49 107 42 105 31 98Z"/>
+    <path fill="#e2a663" d="M60 16C86 16 98 34 98 56C98 80 82 94 60 94C38 94 22 80 22 56C22 34 34 16 60 16Z"/>
+    <path fill="#fbeacf" d="M60 16C67 16 70 32 71 60H49C50 32 53 16 60 16Z"/>
+    <path fill="#a9642f" d="M34 22C16 20 6 38 8 58C9 72 17 78 23 71C31 61 30 42 40 30C43 26 40 23 34 22ZM86 22C104 20 114 38 112 58C111 72 103 78 97 71C89 61 90 42 80 30C77 26 80 23 86 22Z"/>
+    <ellipse cx="60" cy="72" rx="24" ry="18" fill="#fbeacf"/>
+    <path fill="#33262a" d="M50 62C50 57 70 57 70 62C70 68 64 72 60 72C56 72 50 68 50 62Z"/>
+    <path fill="#33262a" d="M36.8 50a5.2 5.2 0 1 0 10.4 0a5.2 5.2 0 1 0-10.4 0ZM72.8 50a5.2 5.2 0 1 0 10.4 0a5.2 5.2 0 1 0-10.4 0Z"/>
+    <path fill="#fff" d="M42.3 48a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0ZM78.3 48a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0Z"/>
+    <path fill="#33262a" d="M45 76Q60 71 75 76Q74 86 60 87Q46 86 45 76Z"/>
+    <circle cx="60" cy="86" r="14" fill="#d3ea4a" stroke="#a4ba25" stroke-width="1.5"/>
+    <path fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" d="M49 78Q57 86 49 94M71 78Q63 86 71 94"/>
+    </g>
+  </g>
+</svg>

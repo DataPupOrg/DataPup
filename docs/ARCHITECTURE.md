@@ -52,7 +52,7 @@ data-pup/
 │       ├── main.tsx    # React entry point
 │       └── index.html  # HTML template
 ├── docs/               # Documentation
-├── build/              # Build configuration and assets
+├── build/              # App icons and installer art, built with "npm run icons"
 ├── CONTRIBUTING.md     # Contribution guidelines
 ├── LICENSE            # MIT license
 ├── package.json       # Project dependencies

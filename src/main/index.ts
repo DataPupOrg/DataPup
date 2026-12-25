@@ -5,22 +5,25 @@ import { SecureStorage, DatabaseConnection } from './secureStorage'
 import { DatabaseManager } from './database/manager'
 import { DatabaseConfig, TableQueryOptions } from './database/interface'
 import { LangChainAgent } from './llm/langchainAgent'
+import { applyAppName } from './branding'
 import { restrictNavigation, restrictPermissions } from './navigation'
 import QueryHistoryService from './services/QueryHistoryService'
-import * as fs from 'fs'
+
+// macOS and Windows take the window icon from the app itself.
+function linuxIconPath(): string {
+  return is.dev
+    ? join(__dirname, '../../build/icons/icon.png')
+    : join(process.resourcesPath, 'icon.png')
+}
 
 function createWindow(): void {
-  const iconPath = is.dev
-    ? join(__dirname, '../../build/icons/icon.svg')
-    : join(process.resourcesPath, 'icons/icon.svg')
-
   const mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     show: false,
     autoHideMenuBar: true,
     title: 'DataPup',
-    icon: iconPath,
+    ...(process.platform === 'linux' && { icon: linuxIconPath() }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true
@@ -49,21 +52,10 @@ const queryHistoryService = new QueryHistoryService()
 const aiAgent = new LangChainAgent(databaseManager, secureStorage)
 
 app.whenReady().then(() => {
-  // Set the app name for macOS menu bar
-  app.setName('DataPup')
-  electronApp.setAppUserModelId('com.datapup')
-
-  // Set dock icon for macOS
-  if (process.platform === 'darwin' && app.dock) {
-    const dockIconPath = is.dev
-      ? join(__dirname, '../../build/icons/icon.png')
-      : join(process.resourcesPath, 'icons/icon.png')
-
-    // Check if the icon file exists before setting
-    if (fs.existsSync(dockIconPath)) {
-      app.dock.setIcon(dockIconPath)
-    }
-  }
+  applyAppName()
+  // Must match the appId in package.json, or Windows splits the taskbar button
+  // from the installed shortcut.
+  electronApp.setAppUserModelId('com.datapup.app')
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
