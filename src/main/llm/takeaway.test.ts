@@ -28,3 +28,9 @@ it('separates the takeaway from the follow-up questions', () => {
     }
   )
 })
+
+it('limits how much of a wide result is sent', () => {
+  const wide = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`c${i}`, 'x'.repeat(200)]))
+  const text = describeResult({ ...request, rows: Array(20).fill(wide), rowCount: 20 })
+  expect(text).toContain('first 1 below')
+})

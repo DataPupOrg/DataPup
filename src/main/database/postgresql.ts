@@ -17,7 +17,8 @@ import {
   DatabasesResult,
   TablesResult,
   TableColumnsResult,
-  TableSchemaResult
+  TableSchemaResult,
+  OverviewQueries
 } from './interface'
 
 interface PostgreSQLConfig {
@@ -366,6 +367,35 @@ class PostgreSQLManager extends BaseDatabaseManager {
     return {
       success: false,
       message: result.error || `Failed to get schema for table ${tableName}`
+    }
+  }
+
+  protected overviewQueries(): OverviewQueries {
+    return {
+      columns: `SELECT n.nspname || '.' || c.relname AS table_name,
+         a.attname AS column_name,
+         format_type(a.atttypid, a.atttypmod) AS column_type,
+         COALESCE(a.attnum = ANY(i.indkey), false) AS is_primary_key
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+       LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
+       WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
+         AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'
+       ORDER BY n.nspname, c.relname, a.attnum`,
+      references: `SELECT n.nspname || '.' || c.relname AS table_name,
+         a.attname AS column_name,
+         tn.nspname || '.' || t.relname AS target_table,
+         ta.attname AS target_column
+       FROM pg_constraint k
+       CROSS JOIN LATERAL unnest(k.conkey, k.confkey) AS pair(source, target)
+       JOIN pg_class c ON c.oid = k.conrelid
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_class t ON t.oid = k.confrelid
+       JOIN pg_namespace tn ON tn.oid = t.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = pair.source
+       JOIN pg_attribute ta ON ta.attrelid = t.oid AND ta.attnum = pair.target
+       WHERE k.contype = 'f'`
     }
   }
 

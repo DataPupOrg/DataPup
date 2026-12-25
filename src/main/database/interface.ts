@@ -105,6 +105,30 @@ export interface TableSchemaResult {
   error?: string
 }
 
+export interface TableOverview {
+  name: string
+  columns: { name: string; type: string; isPrimaryKey: boolean }[]
+  /** Foreign keys, one entry per column. */
+  references: { column: string; table: string; targetColumn?: string }[]
+}
+
+export interface SchemaOverviewResult {
+  success: boolean
+  tables?: TableOverview[]
+  message: string
+  error?: string
+}
+
+/**
+ * SQL that describes every table of a database at once.
+ * `columns` returns table_name, column_name, column_type and is_primary_key.
+ * `references` returns table_name, column_name, target_table and target_column.
+ */
+export interface OverviewQueries {
+  columns: string
+  references?: string
+}
+
 export interface TransactionHandle {
   id: string
   commit: () => Promise<void>
@@ -211,6 +235,7 @@ export interface DatabaseManagerInterface {
     tableName: string,
     database?: string
   ): Promise<TableSchemaResult>
+  getSchemaOverview(connectionId: string, database?: string): Promise<SchemaOverviewResult>
 
   // Connection info
   getConnectionInfo(

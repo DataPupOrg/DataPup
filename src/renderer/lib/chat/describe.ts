@@ -26,7 +26,8 @@ const wording: Record<string, { running: string; done: string; subject?: string 
   analyzeQueryPerformance: {
     running: 'Checking how the query runs',
     done: 'Checked how the query runs'
-  }
+  },
+  fixQuery: { running: 'Fixing the query', done: 'Tested and fixed the query' }
 }
 
 export function describeStep(step: ToolStep): string {
@@ -57,10 +58,12 @@ export function describeError(message: string, provider: string): ChatError {
       needsKey: true
     }
   }
+  // Gemini and OpenAI say how long to wait, such as "Please retry in 36.2s"
+  const seconds = /(?:retry|try again) in (\d+(?:\.\d+)?)s/i.exec(message)?.[1]
   if (/\b429\b|rate limit|quota|billing|credit/i.test(message)) {
     return {
       title: `${provider} is limiting requests`,
-      detail: 'Wait a moment and try again. If it keeps happening, check your plan and credit.',
+      detail: `${seconds ? `Try again in ${Math.ceil(Number(seconds))} seconds` : 'Wait a moment and try again'}. If it keeps happening, check your plan and credit.`,
       needsKey: false
     }
   }

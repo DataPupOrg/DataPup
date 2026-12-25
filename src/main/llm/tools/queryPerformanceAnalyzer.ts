@@ -7,6 +7,8 @@ import {
 } from '../../database/interface'
 import { logger } from '../../utils/logger'
 
+const LEADING_COMMENTS = /^(\s+|--.*(\n|$)|\/\*[\s\S]*?\*\/)+/
+
 export class QueryPerformanceAnalyzer {
   private databaseManager: DatabaseManager
   private explainConfigs: DatabaseExplainConfig
@@ -87,6 +89,25 @@ export class QueryPerformanceAnalyzer {
         originalQuery: sql
       }
     }
+  }
+
+  /**
+   * Asks the database to plan a query without running it.
+   * @returns The reason the database rejects the query, or undefined when it is fine
+   * or cannot be checked. Only single reads are checked.
+   */
+  async findQueryError(connectionId: string, sql: string): Promise<string | undefined> {
+    const statement = sql.replace(LEADING_COMMENTS, '').trim().replace(/;$/, '')
+    if (!this.isSingleStatement(statement) || !this.isReadStatement(statement)) return undefined
+
+    const explain =
+      this.getDatabaseType(connectionId) === 'sqlite' ? 'EXPLAIN QUERY PLAN' : 'EXPLAIN'
+    const result = await this.databaseManager.queryReadOnly(connectionId, `${explain} ${statement}`)
+    if (result.success) return undefined
+
+    // An open transaction or a lost connection fails every query, not just this one
+    const control = await this.databaseManager.queryReadOnly(connectionId, `${explain} SELECT 1`)
+    return control.success ? result.error || result.message : undefined
   }
 
   /**

@@ -14,7 +14,8 @@ import {
   DatabasesResult,
   TablesResult,
   TableColumnsResult,
-  TableSchemaResult
+  TableSchemaResult,
+  SchemaOverviewResult
 } from './interface'
 import { DatabaseManagerFactory } from './factory'
 
@@ -195,6 +196,12 @@ class DatabaseManager {
   ): Promise<TableSchemaResult> {
     return this.run(connectionId, 'Failed to get table schema', (manager) =>
       manager.getTableFullSchema(connectionId, tableName, database)
+    )
+  }
+
+  async getSchemaOverview(connectionId: string, database?: string): Promise<SchemaOverviewResult> {
+    return this.run(connectionId, 'Failed to get the schema overview', (manager) =>
+      manager.getSchemaOverview(connectionId, database)
     )
   }
 

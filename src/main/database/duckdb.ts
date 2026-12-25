@@ -1,6 +1,6 @@
 import type { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api'
 import { ExecutionResult, FileDatabaseManager, IN_MEMORY_PATH } from './file'
-import { ColumnSchema, QueryType } from './interface'
+import { ColumnSchema, OverviewQueries, QueryType } from './interface'
 
 interface DuckDBClient {
   instance: DuckDBInstance
@@ -112,6 +112,29 @@ export class DuckDBManager extends FileDatabaseManager<DuckDBClient> {
       isPrimaryKey: primaryKeys.includes(row.column_name)
     }))
     return { success: true, schema, message: `Found ${schema.length} columns` }
+  }
+
+  protected overviewQueries(_connectionId: string, database = 'main'): OverviewQueries {
+    const schema = this.escapeValue(database)
+    return {
+      columns: `SELECT c.table_name,
+         c.column_name,
+         c.data_type AS column_type,
+         COALESCE(list_contains(k.constraint_column_names, c.column_name), false) AS is_primary_key
+       FROM information_schema.columns c
+       LEFT JOIN duckdb_constraints() k
+         ON k.database_name = c.table_catalog AND k.schema_name = c.table_schema
+         AND k.table_name = c.table_name AND k.constraint_type = 'PRIMARY KEY'
+       WHERE c.table_catalog = current_database() AND c.table_schema = ${schema}
+       ORDER BY c.table_name, c.ordinal_position`,
+      references: `SELECT table_name,
+         unnest(constraint_column_names) AS column_name,
+         referenced_table AS target_table,
+         unnest(referenced_column_names) AS target_column
+       FROM duckdb_constraints()
+       WHERE database_name = current_database() AND schema_name = ${schema}
+         AND constraint_type = 'FOREIGN KEY'`
+    }
   }
 
   protected detectQueryType(sql: string): QueryType {
