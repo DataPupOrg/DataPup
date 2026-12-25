@@ -33,7 +33,7 @@ data-pup/
 │       │   ├── ActiveConnectionLayout/ # Main connected view
 │       │   ├── ConnectionCard/     # Connection display cards
 │       │   ├── DatabaseExplorer/   # Database tree view
-│       │   ├── QueryHistory/       # Query history panel
+│       │   ├── QueryHistoryPanel/  # Query history panel
 │       │   ├── QueryTabs/          # Tab management
 │       │   ├── QueryWorkspace/     # Query workspace container
 │       │   ├── TableView/          # Results table view
@@ -91,9 +91,9 @@ All database implementations extend from a common base class that defines:
 ### Database Implementations
 Each supported database has its own implementation:
 - **ClickHouse**: Optimized for OLAP queries and large datasets
-- **PostgreSQL**: (Coming soon) Full SQL support with extensions
-- **MySQL**: (Coming soon) Wide compatibility with MySQL/MariaDB
-- **SQLite**: (Coming soon) Local file-based database support
+- **PostgreSQL**: Full SQL support with extensions
+- **MySQL** and **MariaDB**: One driver, since both speak the MySQL protocol
+- **SQLite** and **DuckDB**: Local files, sharing `FileDatabaseManager` in `file.ts`
 
 ## AI Integration
 

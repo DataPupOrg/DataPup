@@ -41,6 +41,7 @@ const api = {
     ) => ipcRenderer.invoke('db:deleteRow', connectionId, table, primaryKey, database),
     isConnected: (connectionId: string) => ipcRenderer.invoke('db:isConnected', connectionId),
     isReadOnly: (connectionId: string) => ipcRenderer.invoke('db:isReadOnly', connectionId),
+    chooseFile: (extensions: string[]) => ipcRenderer.invoke('db:chooseFile', extensions),
     getSupportedTypes: () => ipcRenderer.invoke('db:getSupportedTypes'),
     getAllConnections: () => ipcRenderer.invoke('db:getAllConnections'),
     supportsTransactions: (connectionId: string) =>
@@ -95,7 +96,6 @@ const api = {
 // renderer only if context isolation is enabled, otherwise
 // just add to the DOM global.
 if (process.contextIsolated) {
-  console.log('context isolated')
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
     contextBridge.exposeInMainWorld('api', api)
@@ -103,9 +103,6 @@ if (process.contextIsolated) {
     console.error(error)
   }
 } else {
-  console.log('not context isolated')
-  // @ts-ignore (define in dts)
   window.electron = electronAPI
-  // @ts-ignore (define in dts)
   window.api = api
 }

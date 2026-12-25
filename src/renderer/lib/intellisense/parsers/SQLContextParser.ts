@@ -34,7 +34,7 @@ export class SQLContextParser {
     }
 
     this.parseTableAliases(textBeforeCursor, context)
-    this.determineContextType(textBeforeCursor, currentLine, position, context)
+    this.determineContextType(textBeforeCursor, context)
 
     return context
   }
@@ -73,12 +73,7 @@ export class SQLContextParser {
     }
   }
 
-  private determineContextType(
-    textBefore: string,
-    currentLine: string,
-    position: Position,
-    context: SQLContext
-  ) {
+  private determineContextType(textBefore: string, context: SQLContext) {
     const lowerText = textBefore.toLowerCase()
     const lastKeywordMatch = this.findLastKeyword(lowerText)
 

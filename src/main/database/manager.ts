@@ -6,14 +6,32 @@ import {
   InsertResult,
   UpdateResult,
   DeleteResult,
-  TableSchema,
   DatabaseCapabilities,
   TransactionHandle,
   BulkOperation,
   BulkOperationResult,
-  TableQueryOptions
+  TableQueryOptions,
+  DatabasesResult,
+  TablesResult,
+  TableColumnsResult,
+  TableSchemaResult
 } from './interface'
 import { DatabaseManagerFactory } from './factory'
+
+const DEFAULT_CAPABILITIES: DatabaseCapabilities = {
+  supportsTransactions: false,
+  supportsBatchOperations: false,
+  supportsReturning: false,
+  supportsUpsert: false,
+  supportsSchemas: true,
+  requiresPrimaryKey: false
+}
+
+interface OperationResult {
+  success: boolean
+  message: string
+  error?: string
+}
 
 class DatabaseManager {
   private factory: DatabaseManagerFactory
@@ -24,43 +42,57 @@ class DatabaseManager {
     this.factory = new DatabaseManagerFactory()
   }
 
-  async testConnection(config: DatabaseConfig): Promise<ConnectionResult> {
+  private getActiveManager(connectionId: string): DatabaseManagerInterface | null {
+    return this.activeConnection?.id === connectionId ? this.activeConnection.manager : null
+  }
+
+  // Runs an operation on the active connection and turns a missing connection
+  // or a thrown error into a failed result.
+  private async run<T extends OperationResult>(
+    connectionId: string,
+    failureMessage: string,
+    operation: (manager: DatabaseManagerInterface) => Promise<T>
+  ): Promise<T | OperationResult> {
+    const manager = this.getActiveManager(connectionId)
+    if (!manager) {
+      return {
+        success: false,
+        message: 'Connection not found. Please connect first.',
+        error: 'No active connection'
+      }
+    }
+
     try {
-      // Check if database type is supported
-      if (!this.factory.isSupported(config.type)) {
-        return {
-          success: false,
-          message: `Unsupported database type: ${config.type}`,
-          error: 'Database type not supported'
-        }
+      return await operation(manager)
+    } catch (error) {
+      console.error(`${failureMessage}:`, error)
+      return {
+        success: false,
+        message: failureMessage,
+        error: error instanceof Error ? error.message : 'Unknown error'
       }
+    }
+  }
 
-      // Get the appropriate manager
-      const manager = this.factory.getManager(config.type)
-      if (!manager) {
-        return {
-          success: false,
-          message: `Failed to get manager for database type: ${config.type}`,
-          error: 'Manager not available'
-        }
-      }
+  private unsupportedTypeResult(type: string): ConnectionResult {
+    return {
+      success: false,
+      message: `Unsupported database type: ${type}`,
+      error: 'Database type not supported'
+    }
+  }
 
-      // Create a temporary connection ID for testing
-      const testConnectionId = `test_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+  async testConnection(config: DatabaseConfig): Promise<ConnectionResult> {
+    const manager = this.factory.getManager(config.type)
+    if (!manager) return this.unsupportedTypeResult(config.type)
 
-      // Try to connect
+    try {
+      const testConnectionId = `test_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
       const result = await manager.connect(config, testConnectionId)
+      if (!result.success) return result
 
-      // If successful, immediately disconnect
-      if (result.success) {
-        await manager.disconnect(testConnectionId)
-        return {
-          success: true,
-          message: 'Connection test successful'
-        }
-      }
-
-      return result
+      await manager.disconnect(testConnectionId)
+      return { success: true, message: 'Connection test successful' }
     } catch (error) {
       console.error('Database test connection error:', error)
       return {
@@ -72,43 +104,19 @@ class DatabaseManager {
   }
 
   async connect(config: DatabaseConfig, connectionId: string): Promise<ConnectionResult> {
+    const manager = this.factory.getManager(config.type)
+    if (!manager) return this.unsupportedTypeResult(config.type)
+
     try {
-      // Check if database type is supported
-      if (!this.factory.isSupported(config.type)) {
-        return {
-          success: false,
-          message: `Unsupported database type: ${config.type}`,
-          error: 'Database type not supported'
-        }
-      }
-
-      // Get the appropriate manager
-      const manager = this.factory.getManager(config.type)
-      if (!manager) {
-        return {
-          success: false,
-          message: `Failed to get manager for database type: ${config.type}`,
-          error: 'Manager not available'
-        }
-      }
-
-      // Disconnect any existing connection first
+      // Only one connection is active at a time
       if (this.activeConnection) {
         await this.disconnect(this.activeConnection.id)
       }
 
-      // Connect using the specific manager
       const result = await manager.connect(config, connectionId)
-
       if (result.success) {
-        // Store the single active connection
-        this.activeConnection = {
-          id: connectionId,
-          type: config.type,
-          manager: manager
-        }
+        this.activeConnection = { id: connectionId, type: config.type, manager }
       }
-
       return result
     } catch (error) {
       console.error('Database connection error:', error)
@@ -120,72 +128,26 @@ class DatabaseManager {
     }
   }
 
-  async disconnect(connectionId: string): Promise<{ success: boolean; message: string }> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return { success: false, message: 'Connection not found' }
-      }
-
-      // Disconnect using the specific manager
-      const result = await this.activeConnection.manager.disconnect(connectionId)
-
-      if (result.success) {
-        // Clear the active connection
-        this.activeConnection = null
-      }
-
-      return result
-    } catch (error) {
-      console.error('Database disconnection error:', error)
-      return {
-        success: false,
-        message: 'Failed to disconnect from database'
-      }
+  async disconnect(connectionId: string): Promise<OperationResult> {
+    const result = await this.run(connectionId, 'Failed to disconnect from database', (manager) =>
+      manager.disconnect(connectionId)
+    )
+    if (result.success) {
+      this.activeConnection = null
     }
+    return result
   }
 
   async query(connectionId: string, sql: string, sessionId?: string): Promise<QueryResult> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found. Please connect first.',
-          error: 'No active connection'
-        }
-      }
-
-      // Execute query using the specific manager
-      return await this.activeConnection.manager.query(connectionId, sql, sessionId)
-    } catch (error) {
-      console.error('Database query error:', error)
-      return {
-        success: false,
-        message: 'Query execution failed',
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
-    }
+    return this.run(connectionId, 'Query execution failed', (manager) =>
+      manager.query(connectionId, sql, sessionId)
+    )
   }
 
-  async cancelQuery(
-    connectionId: string,
-    queryId: string
-  ): Promise<{ success: boolean; message: string }> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found'
-        }
-      }
-
-      return await this.activeConnection.manager.cancelQuery(connectionId, queryId)
-    } catch (error) {
-      console.error('Query cancellation error:', error)
-      return {
-        success: false,
-        message: error instanceof Error ? error.message : 'Failed to cancel query'
-      }
-    }
+  async cancelQuery(connectionId: string, queryId: string): Promise<OperationResult> {
+    return this.run(connectionId, 'Failed to cancel query', (manager) =>
+      manager.cancelQuery(connectionId, queryId)
+    )
   }
 
   async queryTable(
@@ -193,138 +155,61 @@ class DatabaseManager {
     options: TableQueryOptions,
     sessionId?: string
   ): Promise<QueryResult> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found. Please connect first.',
-          error: 'No active connection'
-        }
-      }
-
-      return await this.activeConnection.manager.queryTable(connectionId, options, sessionId)
-    } catch (error) {
-      console.error('Table query error:', error)
-      return {
-        success: false,
-        message: 'Table query execution failed',
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
-    }
+    return this.run(connectionId, 'Table query execution failed', (manager) =>
+      manager.queryTable(connectionId, options, sessionId)
+    )
   }
 
-  async getDatabases(
-    connectionId: string
-  ): Promise<{ success: boolean; databases?: string[]; message: string }> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found. Please connect first.'
-        }
-      }
-
-      return await this.activeConnection.manager.getDatabases(connectionId)
-    } catch (error) {
-      console.error('Error getting databases:', error)
-      return {
-        success: false,
-        message: 'Failed to get databases'
-      }
-    }
+  async getDatabases(connectionId: string): Promise<DatabasesResult> {
+    return this.run(connectionId, 'Failed to get databases', (manager) =>
+      manager.getDatabases(connectionId)
+    )
   }
 
-  async getTables(
-    connectionId: string,
-    database?: string
-  ): Promise<{ success: boolean; tables?: string[]; message: string }> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found. Please connect first.'
-        }
-      }
-
-      return await this.activeConnection.manager.getTables(connectionId, database)
-    } catch (error) {
-      console.error('Error getting tables:', error)
-      return {
-        success: false,
-        message: 'Failed to get tables'
-      }
-    }
+  async getTables(connectionId: string, database?: string): Promise<TablesResult> {
+    return this.run(connectionId, 'Failed to get tables', (manager) =>
+      manager.getTables(connectionId, database)
+    )
   }
 
   async getTableSchema(
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: any[]; message: string }> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found. Please connect first.'
-        }
-      }
+  ): Promise<TableColumnsResult> {
+    return this.run(connectionId, 'Failed to get table schema', (manager) =>
+      manager.getTableSchema(connectionId, tableName, database)
+    )
+  }
 
-      return await this.activeConnection.manager.getTableSchema(connectionId, tableName, database)
-    } catch (error) {
-      console.error('Error getting table schema:', error)
-      return {
-        success: false,
-        message: 'Failed to get table schema'
-      }
-    }
+  async getTableFullSchema(
+    connectionId: string,
+    tableName: string,
+    database?: string
+  ): Promise<TableSchemaResult> {
+    return this.run(connectionId, 'Failed to get table schema', (manager) =>
+      manager.getTableFullSchema(connectionId, tableName, database)
+    )
   }
 
   isConnected(connectionId: string): boolean {
-    if (!this.activeConnection || this.activeConnection.id !== connectionId) return false
-
-    return this.activeConnection.manager.isConnected(connectionId)
+    return this.getActiveManager(connectionId)?.isConnected(connectionId) ?? false
   }
 
   isReadOnly(connectionId: string): boolean {
-    if (!this.activeConnection || this.activeConnection.id !== connectionId) return false
-
-    return this.activeConnection.manager.isReadOnly(connectionId)
+    return this.getActiveManager(connectionId)?.isReadOnly(connectionId) ?? false
   }
 
   getConnectionInfo(
     connectionId: string
   ): { type: string; host: string; port: number; database: string } | null {
-    if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-      return null
-    }
-
-    const info = this.activeConnection.manager.getConnectionInfo(connectionId)
-    return info ? { type: this.activeConnection.type, ...info } : null
-  }
-
-  getActiveConnection(): string | null {
-    return this.activeConnection ? this.activeConnection.id : null
+    return this.getActiveManager(connectionId)?.getConnectionInfo(connectionId) ?? null
   }
 
   getAllConnections(): string[] {
-    const allConnections: string[] = []
-
-    // Get connections from all database manager instances
-    const supportedTypes = this.factory.getSupportedTypes()
-
-    for (const dbType of supportedTypes) {
-      const manager = this.factory.getManager(dbType)
-      if (manager) {
-        try {
-          const connections = manager.getAllConnections()
-          allConnections.push(...connections)
-        } catch (error) {
-          console.error(`Error getting connections from ${dbType} manager:`, error)
-        }
-      }
-    }
-
-    return allConnections
+    return this.factory
+      .getSupportedTypes()
+      .flatMap((type) => this.factory.getManager(type)?.getAllConnections() ?? [])
   }
 
   getSupportedDatabaseTypes(): string[] {
@@ -332,19 +217,7 @@ class DatabaseManager {
   }
 
   getCapabilities(): DatabaseCapabilities {
-    if (!this.activeConnection) {
-      // Return default capabilities when no connection
-      return {
-        supportsTransactions: false,
-        supportsBatchOperations: false,
-        supportsReturning: false,
-        supportsUpsert: false,
-        supportsSchemas: true,
-        requiresPrimaryKey: false
-      }
-    }
-
-    return this.activeConnection.manager.getCapabilities()
+    return this.activeConnection?.manager.getCapabilities() ?? DEFAULT_CAPABILITIES
   }
 
   async insertRow(
@@ -353,24 +226,9 @@ class DatabaseManager {
     data: Record<string, any>,
     database?: string
   ): Promise<InsertResult> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found',
-          error: 'No active connection'
-        }
-      }
-
-      return await this.activeConnection.manager.insertRow(connectionId, table, data, database)
-    } catch (error) {
-      console.error('Insert error:', error)
-      return {
-        success: false,
-        message: 'Insert operation failed',
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
-    }
+    return this.run(connectionId, 'Insert operation failed', (manager) =>
+      manager.insertRow(connectionId, table, data, database)
+    )
   }
 
   async updateRow(
@@ -380,32 +238,10 @@ class DatabaseManager {
     updates: Record<string, any>,
     database?: string
   ): Promise<UpdateResult> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found',
-          error: 'No active connection',
-          affectedRows: 0
-        }
-      }
-
-      return await this.activeConnection.manager.updateRow(
-        connectionId,
-        table,
-        primaryKey,
-        updates,
-        database
-      )
-    } catch (error) {
-      console.error('Update error:', error)
-      return {
-        success: false,
-        message: 'Update operation failed',
-        error: error instanceof Error ? error.message : 'Unknown error',
-        affectedRows: 0
-      }
-    }
+    const result = await this.run(connectionId, 'Update operation failed', (manager) =>
+      manager.updateRow(connectionId, table, primaryKey, updates, database)
+    )
+    return { affectedRows: 0, ...result }
   }
 
   async deleteRow(
@@ -414,100 +250,39 @@ class DatabaseManager {
     primaryKey: Record<string, any>,
     database?: string
   ): Promise<DeleteResult> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found',
-          error: 'No active connection',
-          affectedRows: 0
-        }
-      }
-
-      return await this.activeConnection.manager.deleteRow(
-        connectionId,
-        table,
-        primaryKey,
-        database
-      )
-    } catch (error) {
-      console.error('Delete error:', error)
-      return {
-        success: false,
-        message: 'Delete operation failed',
-        error: error instanceof Error ? error.message : 'Unknown error',
-        affectedRows: 0
-      }
-    }
+    const result = await this.run(connectionId, 'Delete operation failed', (manager) =>
+      manager.deleteRow(connectionId, table, primaryKey, database)
+    )
+    return { affectedRows: 0, ...result }
   }
 
-  async getTableFullSchema(
-    connectionId: string,
-    tableName: string,
-    database?: string
-  ): Promise<{ success: boolean; schema?: TableSchema; message: string }> {
-    try {
-      if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-        return {
-          success: false,
-          message: 'Connection not found'
-        }
-      }
-
-      return await this.activeConnection.manager.getTableFullSchema(
-        connectionId,
-        tableName,
-        database
-      )
-    } catch (error) {
-      console.error('Get table full schema error:', error)
-      return {
-        success: false,
-        message: error instanceof Error ? error.message : 'Failed to get table schema'
-      }
-    }
-  }
-
-  // Clean up the active connection
   async cleanup(): Promise<void> {
     if (this.activeConnection) {
       await this.disconnect(this.activeConnection.id)
     }
   }
 
-  supportsTransactions(connectionId: string): boolean {
-    if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-      return false
-    }
-    return this.activeConnection.manager.supportsTransactions(connectionId)
+  async supportsTransactions(connectionId: string): Promise<boolean> {
+    return this.getActiveManager(connectionId)?.supportsTransactions(connectionId) ?? false
   }
 
   async beginTransaction(connectionId: string): Promise<TransactionHandle> {
-    if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-      throw new Error('Connection not found')
-    }
-    return await this.activeConnection.manager.beginTransaction(connectionId)
+    const manager = this.getActiveManager(connectionId)
+    if (!manager) throw new Error('Connection not found')
+    return manager.beginTransaction(connectionId)
   }
 
   async executeBulkOperations(
     connectionId: string,
     operations: BulkOperation[]
   ): Promise<BulkOperationResult> {
-    if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-      return {
-        success: false,
-        results: [],
-        error: 'Connection not found'
-      }
-    }
-    return await this.activeConnection.manager.executeBulkOperations(connectionId, operations)
+    const manager = this.getActiveManager(connectionId)
+    if (!manager) return { success: false, results: [], error: 'Connection not found' }
+    return manager.executeBulkOperations(connectionId, operations)
   }
 
   async getPrimaryKeys(connectionId: string, table: string, database?: string): Promise<string[]> {
-    if (!this.activeConnection || this.activeConnection.id !== connectionId) {
-      return []
-    }
-    return await this.activeConnection.manager.getPrimaryKeys(connectionId, table, database)
+    return this.getActiveManager(connectionId)?.getPrimaryKeys(connectionId, table, database) ?? []
   }
 }
 

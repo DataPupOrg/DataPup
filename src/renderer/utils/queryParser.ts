@@ -39,17 +39,6 @@ export function addLimitToQuery(query: string, limit: number): string {
 }
 
 /**
- * Get the limit value from a query if it has one
- */
-export function getLimitFromQuery(query: string): number | null {
-  const limitMatch = query.match(/\bLIMIT\s+(\d+)/i)
-  if (limitMatch && limitMatch[1]) {
-    return parseInt(limitMatch[1], 10)
-  }
-  return null
-}
-
-/**
  * Estimate if a query might return a large result set
  * This is a simple heuristic based on common patterns
  */

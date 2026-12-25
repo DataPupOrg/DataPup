@@ -6,7 +6,6 @@ import { ReloadIcon, ChevronRightIcon, ChevronDownIcon, TableIcon } from '@radix
 
 interface DatabaseExplorerProps {
   connectionId: string
-  connectionName: string
   onTableDoubleClick?: (database: string, tableName: string) => void
 }
 
@@ -76,11 +75,7 @@ const getObjectColor = (type: DatabaseObject['type']) => {
   }
 }
 
-export function DatabaseExplorer({
-  connectionId,
-  connectionName,
-  onTableDoubleClick
-}: DatabaseExplorerProps) {
+export function DatabaseExplorer({ connectionId, onTableDoubleClick }: DatabaseExplorerProps) {
   const [databases, setDatabases] = useState<Database[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
