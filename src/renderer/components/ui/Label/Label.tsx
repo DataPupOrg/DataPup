@@ -1,9 +1,8 @@
-import { forwardRef } from 'react'
-import { Text } from '@radix-ui/themes'
-import type { TextProps } from '@radix-ui/themes'
+import { forwardRef, type ComponentPropsWithoutRef } from 'react'
+import { Text, type TextProps } from '@radix-ui/themes'
 
-export interface LabelProps extends Omit<TextProps, 'as'> {
-  htmlFor?: string
+export interface LabelProps
+  extends Omit<ComponentPropsWithoutRef<'label'>, 'color'>, Pick<TextProps, 'size' | 'weight'> {
   required?: boolean
 }
 

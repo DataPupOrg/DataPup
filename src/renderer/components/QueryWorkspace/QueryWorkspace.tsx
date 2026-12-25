@@ -621,3 +621,5 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
     )
   }
 )
+
+QueryWorkspace.displayName = 'QueryWorkspace'

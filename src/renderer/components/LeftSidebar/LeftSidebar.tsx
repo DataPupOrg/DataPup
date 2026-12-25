@@ -75,7 +75,7 @@ export function LeftSidebar({
         {activeView === 'saved' && (
           <SavedQueriesPanel
             connectionId={connectionId}
-            onSelectQuery={onSelectQuery}
+            onSelectQuery={(query, name) => onSelectQuery?.(query, name)}
             onRunQuery={onRunQuery}
           />
         )}

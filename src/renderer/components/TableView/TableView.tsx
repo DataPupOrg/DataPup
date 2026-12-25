@@ -21,7 +21,7 @@ import {
   MixerHorizontalIcon
 } from '@radix-ui/react-icons'
 import { Skeleton, Pagination } from '../ui'
-import { TableFilter } from '../../types/tabs'
+import { TableFilter, QueryExecutionResult } from '../../types/tabs'
 import { exportToCSV, exportToJSON } from '../../utils/exportData'
 import './TableView.css'
 import { v4 as uuidv4 } from 'uuid'
@@ -37,14 +37,6 @@ interface TableViewProps {
 interface Column {
   name: string
   type: string
-}
-
-interface QueryResult {
-  success: boolean
-  data?: any[]
-  message: string
-  error?: string
-  executionTime?: number
 }
 
 const OPERATORS = [
@@ -65,7 +57,7 @@ const OPERATORS = [
 export function TableView({ connectionId, database, tableName, onFiltersChange }: TableViewProps) {
   const [columns, setColumns] = useState<Column[]>([])
   const [filters, setFilters] = useState<TableFilter[]>([])
-  const [result, setResult] = useState<QueryResult | null>(null)
+  const [result, setResult] = useState<QueryExecutionResult | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingSchema, setIsLoadingSchema] = useState(true)
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set())
@@ -405,8 +397,9 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       // Group edited cells by row
       const changesByRow = new Map<number, Record<string, any>>()
       editedCells.forEach((value, key) => {
-        const [rowIndex, column] = key.split('-')
-        const index = parseInt(rowIndex)
+        const separator = key.indexOf('-')
+        const index = parseInt(key.slice(0, separator))
+        const column = key.slice(separator + 1)
         if (!changesByRow.has(index)) {
           changesByRow.set(index, {})
         }
@@ -485,10 +478,10 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const handleAddRow = () => {
     if (!result?.data) return
 
-    // Create a new empty row with default values
+    // Create a new empty row
     const newRow: Record<string, any> = {}
     columns.forEach((col) => {
-      newRow[col.name] = col.default || ''
+      newRow[col.name] = ''
     })
 
     // Add the new row to the data
@@ -528,7 +521,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     // TODO: Apply sorting to query
   }
 
-  const formatResult = (data: any[], result?: QueryResult) => {
+  const formatResult = (data: any[], result?: QueryExecutionResult) => {
     if (!data || data.length === 0) {
       // Check if this is a successful DDL/DML command
       if (result?.isDDL || result?.isDML) {
@@ -565,7 +558,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
               let newValue: string | object = e.target.value
               try {
                 newValue = JSON.parse(e.target.value)
-              } catch (error) {
+              } catch {
                 // Not valid JSON, keep as string.
               }
               handleCellEdit(rowIndex, column, newValue)
@@ -786,7 +779,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                   onValueChange={(value) => updateFilter(filter.id, { column: value })}
                   disabled={isLoadingSchema}
                 >
-                  <Select.Trigger placeholder="Select column" className="filter-select" size="1" />
+                  <Select.Trigger placeholder="Select column" className="filter-select" />
                   <Select.Content>
                     {columns.map((col) => (
                       <Select.Item key={col.name} value={col.name}>
@@ -800,7 +793,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                   value={filter.operator}
                   onValueChange={(value) => updateFilter(filter.id, { operator: value as any })}
                 >
-                  <Select.Trigger className="filter-select" size="1" />
+                  <Select.Trigger className="filter-select" />
                   <Select.Content>
                     {OPERATORS.map((op) => (
                       <Select.Item key={op.value} value={op.value}>
