@@ -16,6 +16,8 @@ export class QueryPerformanceAnalyzer {
     this.explainConfigs = {
       postgresql: 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)',
       mysql: 'EXPLAIN FORMAT=JSON',
+      mariadb: 'EXPLAIN FORMAT=JSON',
+      sqlite: 'EXPLAIN QUERY PLAN',
       clickhouse: 'EXPLAIN',
       default: 'EXPLAIN'
     }
@@ -108,6 +110,10 @@ export class QueryPerformanceAnalyzer {
           : `EXPLAIN (FORMAT JSON) ${sql}`
       case 'mysql':
         return `${this.explainConfigs.mysql} ${sql}`
+      case 'mariadb':
+        return `${this.explainConfigs.mariadb} ${sql}`
+      case 'sqlite':
+        return `${this.explainConfigs.sqlite} ${sql}`
       case 'clickhouse':
         return `${this.explainConfigs.clickhouse} ${sql}`
       default:

@@ -40,10 +40,17 @@ async function complete(databaseType: string, text: string) {
 }
 
 describe('table suggestions', () => {
-  it.each(['mysql', 'clickhouse'])('quotes names for %s', async (type) => {
+  it.each(['mysql', 'mariadb', 'clickhouse'])('quotes names for %s', async (type) => {
     const items = await complete(type, 'SELECT * FROM ')
     expect(items.get('users')).toBe('`users`')
     expect(items.get('shop.users')).toBe('`shop`.`users`')
+  })
+
+  it.each(['sqlite', 'duckdb'])('quotes names for %s only when needed', async (type) => {
+    getTables.mockResolvedValue({ success: true, tables: ['users', 'user list'] })
+    const items = await complete(type, 'SELECT * FROM ')
+    expect(items.get('users')).toBe('users')
+    expect(items.get('user list')).toBe('"user list"')
   })
 
   it('uses schema.table for PostgreSQL', async () => {

@@ -260,6 +260,8 @@ export interface QueryPerformanceResult {
 export interface DatabaseExplainConfig {
   postgresql: string
   mysql: string
+  mariadb: string
+  sqlite: string
   clickhouse: string
   default: string
 }

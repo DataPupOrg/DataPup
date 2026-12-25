@@ -18,14 +18,25 @@ async function generateIco() {
     pngBuffers.push(buffer);
   }
   
-  // For now, we'll just create a 256x256 PNG that Windows can use
-  // A proper ICO would need a library like png-to-ico
-  await sharp(sourceIcon)
-    .resize(256, 256)
-    .png()
-    .toFile(path.join(__dirname, 'icon.ico.png'));
-  
-  console.log('Created icon.ico.png (rename to icon.ico for Windows)');
+  // An ICO file is a 6 byte header, a 16 byte entry per image, then the PNG data
+  const header = Buffer.alloc(6 + 16 * sizes.length);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(sizes.length, 4);
+
+  let offset = header.length;
+  sizes.forEach((size, i) => {
+    const entry = 6 + 16 * i;
+    header.writeUInt8(size % 256, entry); // 0 means 256
+    header.writeUInt8(size % 256, entry + 1);
+    header.writeUInt16LE(1, entry + 4);
+    header.writeUInt16LE(32, entry + 6);
+    header.writeUInt32LE(pngBuffers[i].length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    offset += pngBuffers[i].length;
+  });
+
+  fs.writeFileSync(path.join(__dirname, 'icon.ico'), Buffer.concat([header, ...pngBuffers]));
+  console.log('Created icon.ico');
 }
 
 // macOS ICNS generation helper
@@ -84,9 +95,8 @@ async function generateAllIcons() {
     
     console.log('\nIcon generation complete!');
     console.log('\nNext steps:');
-    console.log('1. On Windows: rename icon.ico.png to icon.ico');
-    console.log('2. On macOS: run "iconutil -c icns build/icons/icon.iconset"');
-    console.log('3. Test the icons in the built application');
+    console.log('1. On macOS: run "iconutil -c icns build/icons/icon.iconset"');
+    console.log('2. Test the icons in the built application');
   } catch (error) {
     console.error('Error generating icons:', error);
   }
