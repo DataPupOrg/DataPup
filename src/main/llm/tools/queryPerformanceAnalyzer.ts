@@ -102,7 +102,10 @@ export class QueryPerformanceAnalyzer {
     switch (databaseType) {
       case 'postgresql':
       case 'postgres':
-        return `${this.explainConfigs.postgresql} ${sql}`
+        // EXPLAIN ANALYZE runs the statement, so only use it for reads
+        return this.isReadStatement(sql)
+          ? `${this.explainConfigs.postgresql} ${sql}`
+          : `EXPLAIN (FORMAT JSON) ${sql}`
       case 'mysql':
         return `${this.explainConfigs.mysql} ${sql}`
       case 'clickhouse':
@@ -110,6 +113,10 @@ export class QueryPerformanceAnalyzer {
       default:
         return `${this.explainConfigs.default} ${sql}`
     }
+  }
+
+  private isReadStatement(sql: string): boolean {
+    return /^\s*(SELECT|WITH)\b/i.test(sql) && !/\b(INSERT|UPDATE|DELETE|MERGE|INTO)\b/i.test(sql)
   }
 
   /**
@@ -197,23 +204,21 @@ export class QueryPerformanceAnalyzer {
     } = {}
 
     try {
-      // PostgreSQL JSON format parsing
-      if (databaseType === 'postgresql' && Array.isArray(planData) && planData[0]?.Plan) {
-        const plan = planData[0].Plan
-        metrics.executionTimeMs = planData[0]['Execution Time']
-        metrics.actualRows = plan['Actual Rows']
-        metrics.estimatedRows = plan['Plan Rows']
-        metrics.estimatedCost = plan['Total Cost']
-      }
+      const plan = this.unwrapJsonPlan(planData)
 
-      // MySQL JSON format parsing
-      else if (databaseType === 'mysql' && planData?.query_block) {
-        // MySQL EXPLAIN FORMAT=JSON has different structure
-        metrics.estimatedCost = planData.query_block.cost_info?.query_cost
+      if (databaseType === 'postgresql' && plan?.[0]?.Plan) {
+        const root = plan[0].Plan
+        metrics.executionTimeMs = plan[0]['Execution Time']
+        metrics.actualRows = root['Actual Rows']
+        metrics.estimatedRows = root['Plan Rows']
+        metrics.estimatedCost = root['Total Cost']
+      } else if (databaseType === 'mysql' && plan?.query_block) {
+        const cost = plan.query_block.cost_info?.query_cost
+        metrics.estimatedCost = cost === undefined ? undefined : Number(cost)
       }
 
       // For other databases or text format, try to extract from string
-      else if (typeof planData === 'string') {
+      if (typeof planData === 'string') {
         const timeMatch = planData.match(/actual time=([\d.]+)\.\.([\d.]+)/)
         if (timeMatch) {
           metrics.executionTimeMs = parseFloat(timeMatch[2])
@@ -224,5 +229,14 @@ export class QueryPerformanceAnalyzer {
     }
 
     return metrics
+  }
+
+  // Drivers return a JSON plan as one row with one column, e.g. [{ 'QUERY PLAN': [...] }]
+  private unwrapJsonPlan(planData: any): any {
+    const row = Array.isArray(planData) ? planData[0] : undefined
+    if (!row || typeof row !== 'object') return undefined
+
+    const plan = Object.values(row)[0]
+    return typeof plan === 'string' ? JSON.parse(plan) : plan
   }
 }

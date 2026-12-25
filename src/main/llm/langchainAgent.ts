@@ -214,7 +214,7 @@ export class LangChainAgent {
         func: async ({ table, database: db, limit }) => {
           const result = await this.aiTools.getSampleRows(
             connectionId,
-            db || database || '',
+            db || state.currentDatabase,
             table,
             limit
           )

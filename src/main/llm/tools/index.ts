@@ -26,12 +26,12 @@ export class AITools {
 
   async getSampleRows(
     connectionId: string,
-    database: string,
+    database: string | undefined,
     tableName: string,
     limit: number = 5
   ) {
     try {
-      const query = `SELECT * FROM ${database}.${tableName} LIMIT ${limit}`
+      const query = `SELECT * FROM ${database ? `${database}.` : ''}${tableName} LIMIT ${limit}`
       return await this.databaseManager.query(connectionId, query)
     } catch (error) {
       logger.error('Error getting sample rows:', error)
