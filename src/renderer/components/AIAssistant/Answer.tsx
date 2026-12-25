@@ -49,7 +49,12 @@ export function Answer({ turn }: { turn: ChatTurn }) {
 
   return (
     <div className="chat-answer">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        // Loading an image could send query results to the host in its URL
+        disallowedElements={['img']}
+        remarkPlugins={[remarkGfm]}
+        components={components}
+      >
         {text}
       </ReactMarkdown>
     </div>
