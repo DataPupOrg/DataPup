@@ -3,12 +3,18 @@ import {
   DatabaseConfig,
   ConnectionResult,
   QueryResult,
-  QueryType,
   DatabaseCapabilities,
   TableSchema,
   ColumnSchema,
   TableQueryOptions,
-  TableFilter
+  TableFilter,
+  TransactionHandle,
+  BulkOperation,
+  BulkOperationResult,
+  DatabasesResult,
+  TablesResult,
+  TableColumnsResult,
+  TableSchemaResult
 } from './interface'
 
 interface MySQLConfig {
@@ -73,16 +79,31 @@ class MySQLManager extends BaseDatabaseManager {
       // Test connection with a simple query
       await client.execute('SELECT 1')
 
+      // The server also rejects writes that a query prefix check cannot detect
+      if (config.readonly) {
+        await client.query('SET SESSION TRANSACTION READ ONLY')
+      }
+
       // Store connection
       const connection: MySQLConnection = {
         id: connectionId,
-        config: connectionConfig,
+        config: {
+          host: config.host,
+          port: connectionConfig.port,
+          database: config.database,
+          username: config.username,
+          password: config.password,
+          readonly: config.readonly
+        },
         client,
         isConnected: true,
         lastUsed: new Date()
       }
 
       this.connections.set(connectionId, connection)
+      if (config.readonly) {
+        this.readonlyConnections.add(connectionId)
+      }
 
       return {
         success: true,
@@ -103,6 +124,7 @@ class MySQLManager extends BaseDatabaseManager {
         await connection.client.end()
         connection.isConnected = false
         this.connections.delete(connectionId)
+        this.readonlyConnections.delete(connectionId)
         return { success: true, message: 'Disconnected from MySQL' }
       } catch (error: any) {
         console.error('Error disconnecting from MySQL:', error)
@@ -115,10 +137,6 @@ class MySQLManager extends BaseDatabaseManager {
   isConnected(connectionId: string): boolean {
     const connection = this.connections.get(connectionId)
     return connection?.isConnected || false
-  }
-
-  isReadOnly(connectionId: string): boolean {
-    return this.readonlyConnections.has(connectionId)
   }
 
   getCapabilities(): DatabaseCapabilities {
@@ -142,7 +160,7 @@ class MySQLManager extends BaseDatabaseManager {
       return 'NULL'
     }
     if (typeof value === 'string') {
-      return `'${value.replace(/'/g, "''")}'`
+      return this.quoteString(value)
     }
     if (typeof value === 'number') {
       return value.toString()
@@ -156,10 +174,15 @@ class MySQLManager extends BaseDatabaseManager {
     if (Array.isArray(value)) {
       return `(${value.map((v) => this.escapeValue(v)).join(', ')})`
     }
-    return `'${String(value).replace(/'/g, "''")}'`
+    return this.quoteString(String(value))
   }
 
-  async query(connectionId: string, sql: string, queryId?: string): Promise<QueryResult> {
+  // MySQL treats backslash as an escape character inside string literals
+  protected quoteString(value: string): string {
+    return super.quoteString(value.replace(/\\/g, '\\\\'))
+  }
+
+  async query(connectionId: string, sql: string, _queryId?: string): Promise<QueryResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
       return {
@@ -169,21 +192,19 @@ class MySQLManager extends BaseDatabaseManager {
     }
 
     try {
-      // Check if this is a read-only connection and query type
-      if (this.isReadOnly(connectionId)) {
-        const queryType = this.detectQueryType(sql)
-        if (queryType !== QueryType.SELECT && queryType !== QueryType.SYSTEM) {
-          return {
-            success: false,
-            message: 'Read-only connection: only SELECT queries are allowed'
-          }
+      const validation = this.validateReadOnlyQuery(connectionId, sql)
+      if (!validation.valid) {
+        return {
+          success: false,
+          message: validation.error || 'Query not allowed',
+          error: validation.error
         }
       }
 
       connection.lastUsed = new Date()
 
       // Execute query
-      const [rows, fields] = await connection.client.execute(sql)
+      const [rows] = await connection.client.execute(sql)
 
       // Determine query type
       const queryType = this.detectQueryType(sql)
@@ -205,21 +226,7 @@ class MySQLManager extends BaseDatabaseManager {
     }
   }
 
-  async cancelQuery(
-    connectionId: string,
-    queryId: string
-  ): Promise<{ success: boolean; message: string }> {
-    // MySQL doesn't support query cancellation in the same way as other databases
-    // This is a placeholder implementation
-    return {
-      success: false,
-      message: 'Query cancellation is not supported in MySQL'
-    }
-  }
-
-  async getDatabases(
-    connectionId: string
-  ): Promise<{ success: boolean; databases?: string[]; message: string }> {
+  async getDatabases(connectionId: string): Promise<DatabasesResult> {
     try {
       const result = await this.query(connectionId, 'SHOW DATABASES')
       if (result.success && result.data) {
@@ -237,10 +244,7 @@ class MySQLManager extends BaseDatabaseManager {
     }
   }
 
-  async getTables(
-    connectionId: string,
-    database?: string
-  ): Promise<{ success: boolean; tables?: string[]; message: string }> {
+  async getTables(connectionId: string, database?: string): Promise<TablesResult> {
     try {
       const dbName = database || 'information_schema'
       const result = await this.query(
@@ -264,7 +268,7 @@ class MySQLManager extends BaseDatabaseManager {
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: any[]; message: string }> {
+  ): Promise<TableColumnsResult> {
     try {
       const dbName = database || 'information_schema'
       const result = await this.query(
@@ -292,7 +296,7 @@ class MySQLManager extends BaseDatabaseManager {
     connectionId: string,
     tableName: string,
     database?: string
-  ): Promise<{ success: boolean; schema?: TableSchema; message: string }> {
+  ): Promise<TableSchemaResult> {
     try {
       const schemaResult = await this.getTableSchema(connectionId, tableName, database)
       if (!schemaResult.success || !schemaResult.schema) {
@@ -335,8 +339,12 @@ class MySQLManager extends BaseDatabaseManager {
 
       // Add WHERE clause if filters are provided
       if (filters.length > 0) {
-        const whereConditions = filters.map((filter) => this.buildWhereClause(filter))
-        sql += ` WHERE ${whereConditions.join(' AND ')}`
+        const whereConditions = filters
+          .map((filter) => this.buildWhereClause(filter))
+          .filter(Boolean)
+        if (whereConditions.length > 0) {
+          sql += ` WHERE ${whereConditions.join(' AND ')}`
+        }
       }
 
       // Add ORDER BY clause if specified
@@ -423,15 +431,7 @@ class MySQLManager extends BaseDatabaseManager {
     }
   }
 
-  getAllConnections(): string[] {
-    return Array.from(this.connections.keys())
-  }
-
-  async supportsTransactions(connectionId: string): Promise<boolean> {
-    return true // MySQL supports transactions
-  }
-
-  async beginTransaction(connectionId: string): Promise<any> {
+  async beginTransaction(connectionId: string): Promise<TransactionHandle> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
       throw new Error('Not connected to MySQL database')
@@ -449,71 +449,99 @@ class MySQLManager extends BaseDatabaseManager {
     }
   }
 
-  async executeBulkOperations(connectionId: string, operations: any[]): Promise<any> {
+  async executeBulkOperations(
+    connectionId: string,
+    operations: BulkOperation[]
+  ): Promise<BulkOperationResult> {
     const connection = this.connections.get(connectionId)
     if (!connection || !connection.isConnected) {
-      return { success: false, error: 'Not connected to MySQL database' }
+      return { success: false, results: [], error: 'Not connected to MySQL database' }
+    }
+    if (this.isReadOnly(connectionId)) {
+      return {
+        success: false,
+        results: [],
+        error: 'Read-only connection: changes are not allowed'
+      }
     }
 
-    const results = []
-    let hasError = false
+    const results: QueryResult[] = []
 
     try {
       await connection.client.beginTransaction()
 
       for (const operation of operations) {
         try {
-          let sql = ''
-          let params: any[] = []
-
-          switch (operation.type) {
-            case 'insert':
-              const columns = Object.keys(operation.data || {})
-              const values = Object.values(operation.data || {})
-              sql = `INSERT INTO ${this.escapeIdentifier(operation.table)} (${columns.map((c) => this.escapeIdentifier(c)).join(', ')}) VALUES (${values.map(() => '?').join(', ')})`
-              params = values
-              break
-            case 'update':
-              const setClause = Object.keys(operation.updates || {})
-                .map((key) => `${this.escapeIdentifier(key)} = ?`)
-                .join(', ')
-              const whereClause = Object.keys(operation.where || {})
-                .map((key) => `${this.escapeIdentifier(key)} = ?`)
-                .join(' AND ')
-              sql = `UPDATE ${this.escapeIdentifier(operation.table)} SET ${setClause} WHERE ${whereClause}`
-              params = [
-                ...Object.values(operation.updates || {}),
-                ...Object.values(operation.where || {})
-              ]
-              break
-            case 'delete':
-              const deleteWhereClause = Object.keys(operation.where || {})
-                .map((key) => `${this.escapeIdentifier(key)} = ?`)
-                .join(' AND ')
-              sql = `DELETE FROM ${this.escapeIdentifier(operation.table)} WHERE ${deleteWhereClause}`
-              params = Object.values(operation.where || {})
-              break
-          }
-
+          const { sql, params } = this.buildBulkStatement(operation)
           const [result] = await connection.client.execute(sql, params)
-          results.push({ success: true, result })
+          results.push({
+            success: true,
+            message: `${operation.type} operation succeeded`,
+            affectedRows: result.affectedRows
+          })
         } catch (error: any) {
-          hasError = true
-          results.push({ success: false, error: error.message })
+          results.push({
+            success: false,
+            message: `${operation.type} operation failed`,
+            error: error.message
+          })
         }
       }
 
-      if (hasError) {
+      if (results.some((result) => !result.success)) {
         await connection.client.rollback()
         return { success: false, results, error: 'Some operations failed' }
-      } else {
-        await connection.client.commit()
-        return { success: true, results }
       }
+
+      await connection.client.commit()
+      return { success: true, results }
     } catch (error: any) {
       await connection.client.rollback()
-      return { success: false, error: error.message }
+      return { success: false, results, error: error.message }
     }
+  }
+
+  private buildBulkStatement(operation: BulkOperation): { sql: string; params: any[] } {
+    const { type, database, data = {} } = operation
+    const key = operation.primaryKey || operation.where || {}
+    const table = database
+      ? `${this.escapeIdentifier(database)}.${this.escapeIdentifier(operation.table)}`
+      : this.escapeIdentifier(operation.table)
+
+    if (type !== 'insert' && Object.keys(key).length === 0) {
+      throw new Error(`Cannot ${type} rows in ${operation.table} without a key`)
+    }
+
+    const columns = Object.keys(data).map((column) => this.escapeIdentifier(column))
+    const assignments = columns.map((column) => `${column} = ?`).join(', ')
+    const conditions = Object.keys(key)
+      .map((column) => `${this.escapeIdentifier(column)} = ?`)
+      .join(' AND ')
+    const dataParams = Object.values(data).map((value) => this.toParam(value))
+    const keyParams = Object.values(key).map((value) => this.toParam(value))
+
+    switch (type) {
+      case 'insert':
+        return {
+          sql: `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+          params: dataParams
+        }
+      case 'update':
+        return {
+          sql: `UPDATE ${table} SET ${assignments} WHERE ${conditions}`,
+          params: [...dataParams, ...keyParams]
+        }
+      case 'delete':
+        return { sql: `DELETE FROM ${table} WHERE ${conditions}`, params: keyParams }
+    }
+  }
+
+  // mysql2 rejects undefined and does not serialize objects for JSON columns
+  private toParam(value: any): any {
+    if (value === undefined) return null
+    const isPlainValue =
+      value === null || typeof value !== 'object' || value instanceof Date || Buffer.isBuffer(value)
+    return isPlainValue ? value : JSON.stringify(value)
   }
 
   async getPrimaryKeys(connectionId: string, table: string, database?: string): Promise<string[]> {

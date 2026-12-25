@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { Box, Flex, Text, ScrollArea, TextField, Button, Badge } from '@radix-ui/themes'
-import { BookmarkIcon, CopyIcon, PlayIcon, TrashIcon, Pencil1Icon } from '@radix-ui/react-icons'
+import { BookmarkIcon, CopyIcon, PlayIcon, TrashIcon } from '@radix-ui/react-icons'
 import './SavedQueriesPanel.css'
 
 export interface SavedQuery {

@@ -8,14 +8,12 @@ import {
   TextField,
   Table,
   Badge,
-  Checkbox,
   DropdownMenu,
   ContextMenu,
   Dialog
 } from '@radix-ui/themes'
 import {
   PlusCircledIcon,
-  TrashIcon,
   DownloadIcon,
   CheckIcon,
   ChevronUpIcon,
@@ -23,7 +21,7 @@ import {
   MixerHorizontalIcon
 } from '@radix-ui/react-icons'
 import { Skeleton, Pagination } from '../ui'
-import { TableFilter } from '../../types/tabs'
+import { TableFilter, QueryExecutionResult } from '../../types/tabs'
 import { exportToCSV, exportToJSON } from '../../utils/exportData'
 import './TableView.css'
 import { v4 as uuidv4 } from 'uuid'
@@ -39,14 +37,6 @@ interface TableViewProps {
 interface Column {
   name: string
   type: string
-}
-
-interface QueryResult {
-  success: boolean
-  data?: any[]
-  message: string
-  error?: string
-  executionTime?: number
 }
 
 const OPERATORS = [
@@ -67,7 +57,7 @@ const OPERATORS = [
 export function TableView({ connectionId, database, tableName, onFiltersChange }: TableViewProps) {
   const [columns, setColumns] = useState<Column[]>([])
   const [filters, setFilters] = useState<TableFilter[]>([])
-  const [result, setResult] = useState<QueryResult | null>(null)
+  const [result, setResult] = useState<QueryExecutionResult | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingSchema, setIsLoadingSchema] = useState(true)
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set())
@@ -90,22 +80,20 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const [totalRows, setTotalRows] = useState(0)
 
   const getValidFilters = () => {
-    return filters.filter(
-      (f) => {
-        if (!f.column || !f.operator) return false
-        
-        // NULL operators don't need values
-        if (f.operator === 'IS NULL' || f.operator === 'IS NOT NULL') return true
-        
-        // BETWEEN operators need both values in array
-        if (f.operator === 'BETWEEN' || f.operator === 'NOT BETWEEN') {
-          return Array.isArray(f.value) && f.value.length === 2 && f.value[0] && f.value[1]
-        }
-        
-        // Other operators need a value
-        return f.value && (!Array.isArray(f.value) || f.value.length > 0)
+    return filters.filter((f) => {
+      if (!f.column || !f.operator) return false
+
+      // NULL operators don't need values
+      if (f.operator === 'IS NULL' || f.operator === 'IS NOT NULL') return true
+
+      // BETWEEN operators need both values in array
+      if (f.operator === 'BETWEEN' || f.operator === 'NOT BETWEEN') {
+        return Array.isArray(f.value) && f.value.length === 2 && f.value[0] && f.value[1]
       }
-    )
+
+      // Other operators need a value
+      return f.value && (!Array.isArray(f.value) || f.value.length > 0)
+    })
   }
 
   // Memoize valid filters to avoid unnecessary re-executions
@@ -203,7 +191,6 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       setIsLoadingSchema(false)
     }
   }
-
 
   const executeQuery = async () => {
     try {
@@ -410,8 +397,9 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       // Group edited cells by row
       const changesByRow = new Map<number, Record<string, any>>()
       editedCells.forEach((value, key) => {
-        const [rowIndex, column] = key.split('-')
-        const index = parseInt(rowIndex)
+        const separator = key.indexOf('-')
+        const index = parseInt(key.slice(0, separator))
+        const column = key.slice(separator + 1)
         if (!changesByRow.has(index)) {
           changesByRow.set(index, {})
         }
@@ -487,74 +475,13 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     }
   }
 
-  const handleDelete = async () => {
-    if (selectedRows.size === 0 || !result?.data) return
-
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete ${selectedRows.size} row(s)?`
-    )
-    if (!confirmDelete) return
-
-    try {
-      setIsLoading(true)
-
-      // Get primary key information for the table
-      const schemaResult = await window.api.database.getTableFullSchema(
-        connectionId,
-        tableName,
-        database
-      )
-
-      if (!schemaResult.success || !schemaResult.schema) {
-        alert('Failed to get table schema for delete operation')
-        return
-      }
-
-      const primaryKeys = schemaResult.schema.primaryKeys
-      if (primaryKeys.length === 0) {
-        alert('Cannot delete: Table has no primary keys defined')
-        return
-      }
-
-      // Delete each selected row
-      const deletePromises = Array.from(selectedRows).map(async (rowIndex) => {
-        const row = result.data![rowIndex]
-        const primaryKeyValues: Record<string, any> = {}
-
-        primaryKeys.forEach((pk) => {
-          primaryKeyValues[pk] = row[pk]
-        })
-
-        return window.api.database.deleteRow(connectionId, tableName, primaryKeyValues, database)
-      })
-
-      const results = await Promise.all(deletePromises)
-      const failedDeletes = results.filter((r) => !r.success)
-
-      if (failedDeletes.length > 0) {
-        alert(`Failed to delete ${failedDeletes.length} row(s)`)
-      } else {
-        // Clear selection after successful delete
-        setSelectedRows(new Set())
-      }
-
-      // Refresh the table data
-      await executeQuery()
-    } catch (error) {
-      console.error('Error deleting rows:', error)
-      alert('Failed to delete rows: ' + (error instanceof Error ? error.message : 'Unknown error'))
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
   const handleAddRow = () => {
     if (!result?.data) return
 
-    // Create a new empty row with default values
+    // Create a new empty row
     const newRow: Record<string, any> = {}
     columns.forEach((col) => {
-      newRow[col.name] = col.default || ''
+      newRow[col.name] = ''
     })
 
     // Add the new row to the data
@@ -594,7 +521,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     // TODO: Apply sorting to query
   }
 
-  const formatResult = (data: any[], result?: QueryResult) => {
+  const formatResult = (data: any[], result?: QueryExecutionResult) => {
     if (!data || data.length === 0) {
       // Check if this is a successful DDL/DML command
       if (result?.isDDL || result?.isDML) {
@@ -631,7 +558,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
               let newValue: string | object = e.target.value
               try {
                 newValue = JSON.parse(e.target.value)
-              } catch (error) {
+              } catch {
                 // Not valid JSON, keep as string.
               }
               handleCellEdit(rowIndex, column, newValue)
@@ -852,7 +779,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                   onValueChange={(value) => updateFilter(filter.id, { column: value })}
                   disabled={isLoadingSchema}
                 >
-                  <Select.Trigger placeholder="Select column" className="filter-select" size="1" />
+                  <Select.Trigger placeholder="Select column" className="filter-select" />
                   <Select.Content>
                     {columns.map((col) => (
                       <Select.Item key={col.name} value={col.name}>
@@ -866,7 +793,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                   value={filter.operator}
                   onValueChange={(value) => updateFilter(filter.id, { operator: value as any })}
                 >
-                  <Select.Trigger className="filter-select" size="1" />
+                  <Select.Trigger className="filter-select" />
                   <Select.Content>
                     {OPERATORS.map((op) => (
                       <Select.Item key={op.value} value={op.value}>
@@ -881,9 +808,13 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                     {filter.operator === 'BETWEEN' || filter.operator === 'NOT BETWEEN' ? (
                       <Flex gap="1" align="center">
                         <TextField.Root
-                          value={Array.isArray(filter.value) ? filter.value[0] || '' : filter.value || ''}
+                          value={
+                            Array.isArray(filter.value) ? filter.value[0] || '' : filter.value || ''
+                          }
                           onChange={(e) => {
-                            const currentValue = Array.isArray(filter.value) ? filter.value : ['', '']
+                            const currentValue = Array.isArray(filter.value)
+                              ? filter.value
+                              : ['', '']
                             const newValue = [e.target.value, currentValue[1] || '']
                             updateFilter(filter.id, { value: newValue })
                           }}
@@ -897,11 +828,15 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                             }
                           }}
                         />
-                        <Text size="1" color="gray">and</Text>
+                        <Text size="1" color="gray">
+                          and
+                        </Text>
                         <TextField.Root
                           value={Array.isArray(filter.value) ? filter.value[1] || '' : ''}
                           onChange={(e) => {
-                            const currentValue = Array.isArray(filter.value) ? filter.value : ['', '']
+                            const currentValue = Array.isArray(filter.value)
+                              ? filter.value
+                              : ['', '']
                             const newValue = [currentValue[0] || '', e.target.value]
                             updateFilter(filter.id, { value: newValue })
                           }}
@@ -918,7 +853,9 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                       </Flex>
                     ) : (
                       <TextField.Root
-                        value={Array.isArray(filter.value) ? filter.value[0] || '' : filter.value || ''}
+                        value={
+                          Array.isArray(filter.value) ? filter.value[0] || '' : filter.value || ''
+                        }
                         onChange={(e) => updateFilter(filter.id, { value: e.target.value })}
                         placeholder="Value"
                         className="filter-input"

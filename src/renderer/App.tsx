@@ -80,9 +80,6 @@ function App() {
 
       const fullConnection = fullConnectionResult.connection
 
-      console.log('Full connection retrieved from storage:', fullConnection)
-      console.log('Secure flag value:', fullConnection.secure)
-
       // Attempt to connect to the database using the complete saved connection details
       const result = await window.api.database.connect({
         type: fullConnection.type,
@@ -96,20 +93,7 @@ function App() {
         saveConnection: false // Don't save again since it's already saved
       })
 
-      console.log('Connection attempt with config:', {
-        type: fullConnection.type,
-        host: fullConnection.host,
-        port: fullConnection.port,
-        database: fullConnection.database,
-        username: fullConnection.username,
-        secure: fullConnection.secure,
-        readonly: connection.readonly || fullConnection.readonly
-      })
-      console.log('Connection result:', result)
-
       if (result.success) {
-        console.log('Connected to saved connection:', fullConnection.name)
-
         // Update the connection with the new connection ID from the backend
         const updatedConnection = {
           ...fullConnection,
@@ -156,9 +140,7 @@ function App() {
         return [...prev, connection]
       } else {
         // Updated connection
-        return prev.map((conn) =>
-          conn.id === connection.id ? { ...conn, ...connection } : conn
-        )
+        return prev.map((conn) => (conn.id === connection.id ? { ...conn, ...connection } : conn))
       }
     })
 

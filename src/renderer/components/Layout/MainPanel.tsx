@@ -6,7 +6,6 @@ import { ActiveConnectionLayout } from '../ActiveConnectionLayout'
 import { ConnectionCard, ConnectionCardSkeleton } from '../ConnectionCard'
 import { useState, useEffect } from 'react'
 import './MainPanel.css'
-import { v4 as uuidv4 } from 'uuid'
 
 interface MainPanelProps {
   activeConnection?: {
@@ -88,9 +87,6 @@ export function MainPanel({
   }
 
   const handleConnectionSelect = (connection: any) => {
-    console.log('Connection:', connection)
-    console.log('Read-only:', connection.readonly)
-
     // Trigger database connection for the selected saved connection
     if (onConnectionSelect) {
       onConnectionSelect(connection)

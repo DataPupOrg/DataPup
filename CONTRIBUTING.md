@@ -52,11 +52,14 @@ Enhancement suggestions are tracked as GitHub issues. When creating an enhanceme
 2. **Make your changes:**
    - Write meaningful commit messages
    - Follow the existing code style
-   - Add tests for new features
+   - Add tests for new features, in a `*.test.ts` file next to the source
    - Update documentation as needed
 
 3. **Test your changes:**
    ```bash
+   npm test
+   npm run typecheck
+   npm run lint
    npm run build
    npm run preview
    ```
