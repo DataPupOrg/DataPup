@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { SecureStorage, DatabaseConnection } from './secureStorage'
 import { DatabaseManager } from './database/manager'
 import { DatabaseConfig, TableQueryOptions } from './database/interface'
 import { LangChainAgent } from './llm/langchainAgent'
+import { restrictNavigation, restrictPermissions } from './navigation'
 import QueryHistoryService from './services/QueryHistoryService'
 import * as fs from 'fs'
 
@@ -22,7 +23,7 @@ function createWindow(): void {
     icon: iconPath,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: true
     }
   })
 
@@ -30,10 +31,7 @@ function createWindow(): void {
     mainWindow.show()
   })
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
+  restrictNavigation(mainWindow)
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
@@ -71,6 +69,7 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  restrictPermissions()
   secureStorage.migrateLegacyValues()
 
   createWindow()
@@ -259,7 +258,7 @@ ipcMain.handle('db:chooseFile', async (event, extensions: string[]) => {
 // IPC handlers for connection management
 ipcMain.handle('connections:getAll', async () => {
   try {
-    const connections = secureStorage.getConnections()
+    const connections = secureStorage.listConnections()
     return { success: true, connections }
   } catch (error) {
     console.error('Error getting connections:', error)

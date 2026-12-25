@@ -59,21 +59,15 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     connectionId: string,
     sql: string
   ): { valid: boolean; error?: string } {
-    if (!this.isReadOnly(connectionId)) {
-      return { valid: true }
-    }
+    const error = this.isReadOnly(connectionId) ? this.readOnlyError(sql) : undefined
+    return error ? { valid: false, error } : { valid: true }
+  }
 
+  private readOnlyError(sql: string): string | undefined {
     const queryType = this.detectQueryType(sql)
-    const allowedTypes = [QueryType.SELECT, QueryType.SYSTEM]
-
-    if (!allowedTypes.includes(queryType)) {
-      return {
-        valid: false,
-        error: `Read-only connection: ${queryType} queries are not allowed`
-      }
-    }
-
-    return { valid: true }
+    return [QueryType.SELECT, QueryType.SYSTEM].includes(queryType)
+      ? undefined
+      : `Read-only connection: ${queryType} queries are not allowed`
   }
 
   protected createQueryResult(
@@ -102,6 +96,12 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
   }
 
   abstract query(connectionId: string, sql: string, sessionId?: string): Promise<QueryResult>
+
+  /** Runs a read even when the connection allows writes. */
+  async queryReadOnly(connectionId: string, sql: string): Promise<QueryResult> {
+    const error = this.readOnlyError(sql)
+    return error ? { success: false, message: error, error } : this.query(connectionId, sql)
+  }
 
   async cancelQuery(
     _connectionId: string,
