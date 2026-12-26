@@ -6,7 +6,7 @@ import type { ChatEvent } from '../../shared/chatEvents'
 import type { TakeawayRequest } from '../../shared/takeaway'
 import { DatabaseManager } from '../database/manager'
 import { SecureStorage } from '../secureStorage'
-import { LangChainAgent } from './langchainAgent'
+import { LangChainAgent, stopGeminiRetry } from './langchainAgent'
 
 const model = vi.hoisted(() => ({ create: vi.fn() }))
 
@@ -249,4 +249,20 @@ describe('row sharing', () => {
     await ask({ sessionId: 's1', shareRows: false })
     expect(received.at(-1)).not.toContain('Norway')
   })
+})
+
+describe('stopGeminiRetry', () => {
+  it.each([
+    [{ message: 'Request aborted when fetching https://example.com' }],
+    [{ message: 'Too Many Requests', status: 429 }]
+  ])('gives up after %o', (error) => {
+    expect(() => stopGeminiRetry(error)).toThrow()
+  })
+
+  it.each([[{ message: 'High demand', status: 503 }], [{ message: 'fetch failed' }]])(
+    'allows another try after %o',
+    (error) => {
+      expect(() => stopGeminiRetry(error)).not.toThrow()
+    }
+  )
 })

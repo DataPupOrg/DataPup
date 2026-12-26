@@ -9,6 +9,7 @@ import { runAgent } from './agentLoop'
 import { recentTurns, toMessages, type HistoryTurn } from './history'
 import { buildSystemPrompt, type DatabaseContext } from './prompt'
 import { reviewQueries } from './queryReview'
+import { ReplyLimit } from './replyLimit'
 import { describeSchema } from './schemaContext'
 import { AITools } from './tools'
 import { createChatTools } from './tools/chatTools'
@@ -73,6 +74,15 @@ async function within<T>(milliseconds: number, work: Promise<T>): Promise<T | un
 /** Each retry uses up quota, and the chat has a button to try again. */
 const MAX_RETRIES = 2
 
+/**
+ * LangChain does not recognize an aborted Gemini request and sends it again, which uses up
+ * quota for an answer nobody sees. Only a server or network failure is worth a retry.
+ */
+export function stopGeminiRetry(error: { message?: string; status?: number }): void {
+  const isAborted = /request aborted/i.test(error.message ?? '')
+  if (isAborted || (error.status && error.status < 500)) throw error
+}
+
 export class LangChainAgent {
   private databaseManager: DatabaseManager
   private secureStorage: SecureStorage
@@ -126,7 +136,12 @@ export class LangChainAgent {
           maxTokens: 16000
         })
       case 'gemini':
-        return new ChatGoogleGenerativeAI({ apiKey, model, maxRetries: MAX_RETRIES })
+        return new ChatGoogleGenerativeAI({
+          apiKey,
+          model,
+          maxRetries: MAX_RETRIES,
+          onFailedAttempt: stopGeminiRetry
+        })
       default:
         throw new Error(`Unsupported provider: ${provider}`)
     }
@@ -250,13 +265,16 @@ export class LangChainAgent {
     try {
       const llm = await this.getModel(provider, model)
       const input = describeResult(request)
+      const limit = new ReplyLimit(signal)
       const reply = await untilAborted(
-        llm.invoke(
-          [
-            ['system', TAKEAWAY_PROMPT],
-            ['human', input]
-          ],
-          { signal }
+        limit.wait(
+          llm.invoke(
+            [
+              ['system', TAKEAWAY_PROMPT],
+              ['human', input]
+            ],
+            { signal: limit.signal }
+          )
         ),
         signal
       )

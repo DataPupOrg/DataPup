@@ -9,6 +9,7 @@ import type { ToolCall } from '@langchain/core/messages/tool'
 import type { ChatEvent } from '../../shared/chatEvents'
 import { logger } from '../utils/logger'
 import { toCompactJson } from './compactJson'
+import { streamWithLimit } from './replyLimit'
 import type { ChatTool } from './tools/chatTools'
 
 const MAX_MODEL_CALLS = 12
@@ -62,7 +63,11 @@ async function answerWithTools(options: AgentOptions, conversation: BaseMessage[
 
   for (let call = 1; call <= MAX_MODEL_CALLS; call++) {
     let reply: AIMessageChunk | undefined
-    for await (const chunk of await llm.stream(conversation, { signal })) {
+    const chunks = streamWithLimit(
+      (requestSignal) => llm.stream(conversation, { signal: requestSignal }),
+      signal
+    )
+    for await (const chunk of chunks) {
       reply = reply ? reply.concat(chunk) : chunk
       if (chunk.text) emit({ type: 'text', text: chunk.text })
     }
