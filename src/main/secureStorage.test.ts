@@ -9,11 +9,14 @@ const paths = vi.hoisted(() => ({ userData: '' }))
 const keychain = vi.hoisted(() => ({ available: false }))
 
 vi.mock('electron', () => ({
-  app: { getPath: () => paths.userData, getName: () => 'DataPup' },
-  safeStorage: {
-    isEncryptionAvailable: () => keychain.available,
-    encryptString: (text: string) => Buffer.from(text).reverse(),
-    decryptString: (encrypted: Buffer) => {
+  app: { getPath: () => paths.userData, getName: () => 'DataPup' }
+}))
+
+vi.mock('./keychain', () => ({
+  keychain: {
+    isEncryptionAvailable: async () => keychain.available,
+    encryptString: async (text: string) => Buffer.from(text).reverse(),
+    decryptString: async (encrypted: Buffer) => {
       if (!keychain.available) throw new Error('keychain is locked')
       return Buffer.from(encrypted).reverse().toString()
     }
@@ -56,33 +59,35 @@ beforeEach(() => {
 afterEach(() => rmSync(paths.userData, { recursive: true }))
 
 describe('connections', () => {
-  it('round trips a connection without writing the password in plain text', () => {
-    storage.saveConnection(connection)
-    expect(storage.getConnection('c1')).toEqual(connection)
+  it('round trips a connection without writing the password in plain text', async () => {
+    await storage.saveConnection(connection)
+    expect(await storage.getConnection('c1')).toEqual(connection)
     expect(readFileSync(join(paths.userData, 'connections.json'), 'utf8')).not.toContain(
       'top-secret'
     )
   })
 
-  it('replaces a connection with the same id', () => {
-    storage.saveConnection(connection)
-    storage.saveConnection({ ...connection, name: 'Renamed' })
+  it('replaces a connection with the same id', async () => {
+    await storage.saveConnection(connection)
+    await storage.saveConnection({ ...connection, name: 'Renamed' })
     expect(storage.listConnections().map((c) => c.name)).toEqual(['Renamed'])
   })
 
-  it('keeps the password when an update leaves it out', () => {
-    storage.saveConnection(connection)
-    expect(storage.updateConnection('c1', { host: 'db.internal', readonly: false })).toBe(true)
-    expect(storage.getConnection('c1')).toMatchObject({
+  it('keeps the password when an update leaves it out', async () => {
+    await storage.saveConnection(connection)
+    expect(await storage.updateConnection('c1', { host: 'db.internal', readonly: false })).toBe(
+      true
+    )
+    expect(await storage.getConnection('c1')).toMatchObject({
       host: 'db.internal',
       readonly: false,
       password: 'top-secret'
     })
   })
 
-  it('reports whether there was something to change', () => {
-    storage.saveConnection(connection)
-    expect(storage.updateConnection('missing', { name: 'x' })).toBe(false)
+  it('reports whether there was something to change', async () => {
+    await storage.saveConnection(connection)
+    expect(await storage.updateConnection('missing', { name: 'x' })).toBe(false)
     expect(storage.deleteConnection('missing')).toBe(false)
     expect(storage.deleteConnection('c1')).toBe(true)
     expect(storage.listConnections()).toEqual([])
@@ -90,27 +95,27 @@ describe('connections', () => {
 })
 
 describe('key-value storage', () => {
-  it('sets, reads and deletes encrypted values', () => {
-    storage.set('ai-api-key-openai', 'sk-123')
-    expect(storage.get('ai-api-key-openai')).toBe('sk-123')
+  it('sets, reads and deletes encrypted values', async () => {
+    await storage.set('ai-api-key-openai', 'sk-123')
+    expect(await storage.get('ai-api-key-openai')).toBe('sk-123')
     expect(readFileSync(join(paths.userData, 'generic-storage.json'), 'utf8')).not.toContain(
       'sk-123'
     )
 
     storage.delete('ai-api-key-openai')
-    expect(storage.get('ai-api-key-openai')).toBeNull()
+    expect(await storage.get('ai-api-key-openai')).toBeNull()
   })
 
-  it('keeps other values when one cannot be read', () => {
+  it('keeps other values when one cannot be read', async () => {
     keychain.available = true
-    storage.set('ai-api-key-openai', 'sk-123')
+    await storage.set('ai-api-key-openai', 'sk-123')
     keychain.available = false
-    expect(storage.get('ai-api-key-openai')).toBeNull()
+    expect(await storage.get('ai-api-key-openai')).toBeNull()
 
-    storage.set('ai-api-key-claude', 'sk-456')
+    await storage.set('ai-api-key-claude', 'sk-456')
     keychain.available = true
-    expect(storage.get('ai-api-key-openai')).toBe('sk-123')
-    expect(storage.get('ai-api-key-claude')).toBe('sk-456')
+    expect(await storage.get('ai-api-key-openai')).toBe('sk-123')
+    expect(await storage.get('ai-api-key-claude')).toBe('sk-456')
   })
 })
 
@@ -121,38 +126,47 @@ describe('migrateStoredSecrets', () => {
     writeStored('generic-storage.json', { 'ai-api-key-openai': encryptAsReleased('sk-123') })
   })
 
-  it('moves secrets saved by the released app into the keychain', () => {
+  it('moves secrets saved by the released app into the keychain', async () => {
     keychain.available = true
-    storage.migrateStoredSecrets()
+    await storage.migrateStoredSecrets()
 
     expect(readStored('connections.json')[0].encryptedPassword).toMatch(/^safe:/)
     expect(readStored('generic-storage.json')['ai-api-key-openai']).toMatch(/^safe:/)
-    expect(storage.getConnection('c1')).toEqual(connection)
-    expect(storage.get('ai-api-key-openai')).toBe('sk-123')
+    expect(await storage.getConnection('c1')).toEqual(connection)
+    expect(await storage.get('ai-api-key-openai')).toBe('sk-123')
   })
 
-  it('moves them to a private local key when there is no keychain', () => {
-    storage.migrateStoredSecrets()
+  it('moves them to a private local key when there is no keychain', async () => {
+    await storage.migrateStoredSecrets()
 
     expect(readStored('connections.json')[0].encryptedPassword).toMatch(/^local:/)
-    expect(storage.getConnection('c1')).toEqual(connection)
+    expect(await storage.getConnection('c1')).toEqual(connection)
     expect(statSync(join(paths.userData, 'local.key')).mode & 0o077).toBe(0)
   })
 
-  it('moves locally encrypted secrets into a keychain that appears later', () => {
-    storage.migrateStoredSecrets()
+  it('moves locally encrypted secrets into a keychain that appears later', async () => {
+    await storage.migrateStoredSecrets()
     keychain.available = true
-    storage.migrateStoredSecrets()
+    await storage.migrateStoredSecrets()
 
     expect(readStored('connections.json')[0].encryptedPassword).toMatch(/^safe:/)
-    expect(storage.getConnection('c1')).toEqual(connection)
+    expect(await storage.getConnection('c1')).toEqual(connection)
   })
 
-  it('says what to do when a saved password cannot be read', () => {
+  it('says what to do when a saved password cannot be read', async () => {
     keychain.available = true
-    storage.migrateStoredSecrets()
+    await storage.migrateStoredSecrets()
     keychain.available = false
-    expect(() => storage.getConnection('c1')).toThrow('enter it again')
+    await expect(storage.getConnection('c1')).rejects.toThrow('enter it again')
     expect(storage.listConnections()).toHaveLength(1)
+  })
+
+  it('keeps a connection that is deleted while it runs deleted', async () => {
+    const migration = storage.migrateStoredSecrets()
+    storage.deleteConnection('c1')
+    await migration
+
+    expect(storage.listConnections()).toEqual([])
+    expect(await storage.get('ai-api-key-openai')).toBe('sk-123')
   })
 })

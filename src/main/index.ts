@@ -83,10 +83,10 @@ function describeAddress({ host, port }: { host: string; port: number }): string
 
 // Saved passwords stay in the main process. The renderer names the saved
 // connection, and any field it sends replaces the saved one.
-function withSavedDetails({ savedId, ...changes }: any): any {
+async function withSavedDetails({ savedId, ...changes }: any): Promise<any> {
   if (!savedId) return changes
 
-  const saved = secureStorage.getConnection(savedId)
+  const saved = await secureStorage.getConnection(savedId)
   if (!saved) throw new Error('The saved details are missing. Edit the connection to add them.')
   return { ...saved, ...changes, password: changes.password || saved.password }
 }
@@ -95,7 +95,7 @@ function withSavedDetails({ savedId, ...changes }: any): any {
 ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
   try {
     const result = await databaseManager.testConnection(
-      withSavedDetails(connectionConfig) as DatabaseConfig
+      (await withSavedDetails(connectionConfig)) as DatabaseConfig
     )
     return result
   } catch (error) {
@@ -110,7 +110,7 @@ ipcMain.handle('db:testConnection', async (_, connectionConfig) => {
 
 ipcMain.handle('db:connect', async (_, request) => {
   try {
-    const connectionConfig = withSavedDetails(request)
+    const connectionConfig = await withSavedDetails(request)
 
     // Generate a unique ID for the connection
     const connectionId = `conn_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
@@ -138,7 +138,7 @@ ipcMain.handle('db:connect', async (_, request) => {
 
     if (dbResult.success) {
       if (connectionConfig.saveConnection !== false) {
-        secureStorage.saveConnection(connection)
+        await secureStorage.saveConnection(connection)
       }
 
       return {
@@ -295,7 +295,7 @@ ipcMain.handle('connections:updateLastUsed', async (_, id: string) => {
 
 ipcMain.handle('connections:update', async (_, id: string, updates: any) => {
   try {
-    const updated = secureStorage.updateConnection(id, updates)
+    const updated = await secureStorage.updateConnection(id, updates)
     return { success: updated }
   } catch (error) {
     console.error('Error updating connection:', error)
@@ -460,7 +460,7 @@ ipcMain.handle('secureStorage:hasKeychain', () => secureStorage.hasKeychain())
 
 ipcMain.handle('secureStorage:set', async (_, key: string, value: string) => {
   try {
-    secureStorage.set(key, value)
+    await secureStorage.set(key, value)
     return { success: true }
   } catch (error) {
     console.error('Error setting in secure storage:', error)

@@ -1,7 +1,8 @@
-import { app, safeStorage } from 'electron'
+import { app } from 'electron'
 import { join } from 'path'
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs'
 import { createHash, randomBytes } from 'crypto'
+import { keychain } from './keychain'
 import { createPasswordCipher } from './passwordCipher'
 
 // The legacy key used to include the app version. Every release so far reported
@@ -50,7 +51,7 @@ class SecureStorage {
     // Use app-specific user data directory
     this.storagePath = join(app.getPath('userData'), 'connections.json')
 
-    this.cipher = createPasswordCipher(this.generateEncryptionKey(), safeStorage, () =>
+    this.cipher = createPasswordCipher(this.generateEncryptionKey(), keychain, () =>
       this.getLocalKey()
     )
 
@@ -79,16 +80,9 @@ class SecureStorage {
     return Buffer.from(readFileSync(path, 'utf8'), 'hex')
   }
 
-  hasKeychain(): boolean {
-    return safeStorage.isEncryptionAvailable()
-  }
-
-  private encrypt(text: string): string {
-    return this.cipher.encrypt(text)
-  }
-
-  private decrypt(encryptedText: string): string {
-    return this.cipher.decrypt(encryptedText)
+  async hasKeychain(): Promise<boolean> {
+    // Asking a Mac would prompt for access before there is anything to save.
+    return process.platform === 'darwin' || keychain.isEncryptionAvailable()
   }
 
   /**
@@ -96,33 +90,44 @@ class SecureStorage {
    * keychain was available, with the best key available now. Must run after
    * the app is ready. Values that cannot be decrypted are left untouched.
    */
-  migrateStoredSecrets(): void {
-    const reencrypt = (value: string): string => {
-      if (!this.cipher.isOutdated(value)) return value
-      try {
-        return this.cipher.encrypt(this.cipher.decrypt(value))
-      } catch {
-        return value
-      }
-    }
-
+  async migrateStoredSecrets(): Promise<void> {
     try {
-      const connections = this.loadConnections()
-      const migrated = connections.map((conn) => ({
-        ...conn,
-        encryptedPassword: reencrypt(conn.encryptedPassword)
-      }))
-      if (migrated.some((conn, i) => conn.encryptedPassword !== connections[i].encryptedPassword)) {
-        this.saveConnections(migrated)
+      const stored = [
+        ...this.loadConnections().map((conn) => conn.encryptedPassword),
+        ...Object.values(this.loadGenericStorage())
+      ]
+      const migrated = new Map<string, string>()
+      for (const value of stored) {
+        const current = await this.reencrypt(value)
+        if (current !== value) migrated.set(value, current)
       }
+      if (migrated.size === 0) return
 
-      const stored = this.loadGenericStorage()
-      const entries = Object.entries(stored).map(([key, value]) => [key, reencrypt(value)])
-      if (entries.some(([key, value]) => value !== stored[key])) {
-        this.saveGenericStorage(Object.fromEntries(entries))
-      }
+      // Read again, because the user can change a connection in the meantime.
+      const latest = (value: string) => migrated.get(value) ?? value
+      this.saveConnections(
+        this.loadConnections().map((conn) => ({
+          ...conn,
+          encryptedPassword: latest(conn.encryptedPassword)
+        }))
+      )
+      this.saveGenericStorage(
+        Object.fromEntries(
+          Object.entries(this.loadGenericStorage()).map(([key, value]) => [key, latest(value)])
+        )
+      )
     } catch (error) {
       console.error('Error migrating stored secrets:', error)
+    }
+  }
+
+  private async reencrypt(value: string): Promise<string> {
+    try {
+      return (await this.cipher.isOutdated(value))
+        ? await this.cipher.encrypt(await this.cipher.decrypt(value))
+        : value
+    } catch {
+      return value
     }
   }
 
@@ -148,7 +153,8 @@ class SecureStorage {
     }
   }
 
-  saveConnection(connection: DatabaseConnection): void {
+  async saveConnection(connection: DatabaseConnection): Promise<void> {
+    const encryptedPassword = await this.cipher.encrypt(connection.password)
     const connections = this.loadConnections()
 
     const encryptedConnection: EncryptedConnection = {
@@ -159,7 +165,7 @@ class SecureStorage {
       port: connection.port,
       database: connection.database,
       username: connection.username,
-      encryptedPassword: this.encrypt(connection.password),
+      encryptedPassword,
       secure: connection.secure,
       allowSelfSigned: connection.allowSelfSigned,
       readonly: connection.readonly,
@@ -182,16 +188,18 @@ class SecureStorage {
     return this.loadConnections().map(({ encryptedPassword: _encryptedPassword, ...conn }) => conn)
   }
 
-  getConnection(id: string): DatabaseConnection | null {
+  async getConnection(id: string): Promise<DatabaseConnection | null> {
     const conn = this.loadConnections().find((conn) => conn.id === id)
     if (!conn) return null
 
     const { encryptedPassword, ...rest } = conn
     try {
-      return { ...rest, password: this.decrypt(encryptedPassword) }
+      return { ...rest, password: await this.cipher.decrypt(encryptedPassword) }
     } catch {
       throw new Error(
-        'The saved password can no longer be read. Edit the connection and enter it again.'
+        process.platform === 'darwin'
+          ? 'The saved password could not be read. Restart DataPup and choose Always Allow when macOS asks for access. If it does not ask, edit the connection and enter it again.'
+          : 'The saved password can no longer be read. Edit the connection and enter it again.'
       )
     }
   }
@@ -218,7 +226,8 @@ class SecureStorage {
     }
   }
 
-  updateConnection(id: string, updates: Partial<DatabaseConnection>): boolean {
+  async updateConnection(id: string, updates: Partial<DatabaseConnection>): Promise<boolean> {
+    const encryptedPassword = updates.password && (await this.cipher.encrypt(updates.password))
     const connections = this.loadConnections()
     const connectionIndex = connections.findIndex((conn) => conn.id === id)
 
@@ -243,8 +252,8 @@ class SecureStorage {
     }
 
     // Only update password if provided
-    if (updates.password) {
-      updatedConnection.encryptedPassword = this.encrypt(updates.password)
+    if (encryptedPassword) {
+      updatedConnection.encryptedPassword = encryptedPassword
     }
 
     connections[connectionIndex] = updatedConnection
@@ -280,23 +289,24 @@ class SecureStorage {
     }
   }
 
-  has(key: string): boolean {
-    return this.get(key) !== null
+  async has(key: string): Promise<boolean> {
+    return (await this.get(key)) !== null
   }
 
-  get(key: string): string | null {
+  async get(key: string): Promise<string | null> {
     const value = this.loadGenericStorage()[key]
     if (!value) return null
     try {
-      return this.decrypt(value) || null
+      return (await this.cipher.decrypt(value)) || null
     } catch (error) {
       console.error(`Error decrypting ${key}:`, error)
       return null
     }
   }
 
-  set(key: string, value: string): void {
-    this.saveGenericStorage({ ...this.loadGenericStorage(), [key]: this.encrypt(value) })
+  async set(key: string, value: string): Promise<void> {
+    const encrypted = await this.cipher.encrypt(value)
+    this.saveGenericStorage({ ...this.loadGenericStorage(), [key]: encrypted })
   }
 
   delete(key: string): void {
