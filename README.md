@@ -10,16 +10,9 @@ DataPup is a free, open source desktop app for exploring databases on macOS, Win
 
 <sub>Sample data, with a scripted answer from Biscuit.</sub>
 
-## Quick start
+## Install
 
-There are no installers yet. You need Git and [Node.js](https://nodejs.org) 22.12 or newer.
-
-```bash
-git clone https://github.com/DataPupOrg/DataPup.git
-cd DataPup
-npm install
-npm run dev
-```
+Download the installer for macOS, Windows or Linux from the [latest release](https://github.com/DataPupOrg/DataPup/releases/latest). The installers are not signed yet, so your system shows a warning the first time. The release notes explain how to open DataPup.
 
 The quickest thing to try is a local file: choose **New connection**, pick SQLite, and browse to any `.db` file.
 
@@ -52,6 +45,17 @@ The assistant is optional and uses your own API key for OpenAI, Claude, Gemini o
 Row sharing is off by default. If you turn it on under the message box, the provider can also receive sample rows and the first 20 rows of a query you run from the chat.
 
 Saved passwords and API keys are encrypted with your system's keychain where one is available. See [docs/SECURITY.md](docs/SECURITY.md) for details.
+
+## Run from source
+
+You need Git and [Node.js](https://nodejs.org) 22.12 or newer.
+
+```bash
+git clone https://github.com/DataPupOrg/DataPup.git
+cd DataPup
+npm install
+npm run dev
+```
 
 ## Contributing
 
