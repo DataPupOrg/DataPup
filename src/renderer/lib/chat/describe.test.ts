@@ -46,6 +46,7 @@ describe('describeError', () => {
       false
     ],
     ['[503 Service Unavailable] High demand', 'OpenAI is busy right now', false],
+    ['The model sent nothing for 90 seconds', 'OpenAI took too long to answer', false],
     ['Connection error.', "I couldn't reach OpenAI", false]
   ])('explains "%s"', (message, title, needsKey) => {
     expect(describeError(message, 'OpenAI')).toMatchObject({ title, needsKey })
@@ -54,6 +55,15 @@ describe('describeError', () => {
   it('says how long to wait when the provider does', () => {
     const message = '429 Quota exceeded. Please retry in 36.2s.'
     expect(describeError(message, 'Gemini').detail).toContain('Try again in 37 seconds.')
+  })
+
+  it('tells a daily limit from a short one', () => {
+    const message =
+      '[429 Too Many Requests] You exceeded your current quota. Please retry in 24840.5s. ' +
+      '[{"violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]'
+    const { title, detail } = describeError(message, 'Gemini')
+    expect(title).toBe('The daily limit for this Gemini model is used up')
+    expect(detail).toContain('Choose another model')
   })
 
   it('shows any other message as it is', () => {

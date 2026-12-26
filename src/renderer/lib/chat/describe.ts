@@ -58,6 +58,14 @@ export function describeError(message: string, provider: string): ChatError {
       needsKey: true
     }
   }
+  // Google names the limit in a quota id, such as GenerateRequestsPerDayPerProjectPerModel
+  if (/\b429\b|quota|rate limit/i.test(message) && /per[ _-]?day|\bdaily\b/i.test(message)) {
+    return {
+      title: `The daily limit for this ${provider} model is used up`,
+      detail: 'Choose another model under the message box, or try again tomorrow.',
+      needsKey: false
+    }
+  }
   // Gemini and OpenAI say how long to wait, such as "Please retry in 36.2s"
   const seconds = /(?:retry|try again) in (\d+(?:\.\d+)?)s/i.exec(message)?.[1]
   if (/\b429\b|rate limit|quota|billing|credit/i.test(message)) {
@@ -78,6 +86,13 @@ export function describeError(message: string, provider: string): ChatError {
     return {
       title: `${provider} is busy right now`,
       detail: 'Try again in a moment, or choose another model under the message box.',
+      needsKey: false
+    }
+  }
+  if (/sent nothing for/i.test(message)) {
+    return {
+      title: `${provider} took too long to answer`,
+      detail: 'Try again, or choose another model under the message box.',
       needsKey: false
     }
   }
