@@ -5,9 +5,11 @@ import { SecureStorage, DatabaseConnection } from './secureStorage'
 import { DatabaseManager } from './database/manager'
 import { DatabaseConfig, TableQueryOptions } from './database/interface'
 import { LangChainAgent } from './llm/langchainAgent'
+import { listModels } from './llm/modelList'
 import { applyAppName } from './branding'
 import { restrictNavigation, restrictPermissions } from './navigation'
 import QueryHistoryService from './services/QueryHistoryService'
+import type { AIProvider } from '../renderer/lib/chat/models'
 
 // macOS and Windows take the window icon from the app itself.
 function linuxIconPath(): string {
@@ -452,6 +454,15 @@ ipcMain.handle('ai:process', async (event, request) => {
 ipcMain.handle('ai:explainResult', (_, request) => aiAgent.explainResult(request))
 
 ipcMain.handle('ai:cancel', (_, requestId: string) => aiAgent.cancel(requestId))
+
+ipcMain.handle('ai:listModels', async (_, provider: AIProvider) => {
+  try {
+    return { success: true, models: await listModels(provider) }
+  } catch (error) {
+    console.error('Error reading the model list:', error)
+    return { success: false, models: [] }
+  }
+})
 
 // IPC handlers for secure storage
 ipcMain.handle('secureStorage:has', (_, key: string) => secureStorage.has(key))

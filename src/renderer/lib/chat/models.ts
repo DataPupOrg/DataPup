@@ -1,9 +1,11 @@
-export type AIProvider = 'openai' | 'claude' | 'gemini' | 'openrouter'
+export type AIProvider = 'openai' | 'claude' | 'gemini' | 'openrouter' | 'trustedrouter'
 
 export type AIProviderCatalog = {
   id: AIProvider
   label: string
   models: AIModelDescriptor[]
+  /** Public list of all models of the provider. Until it is read, `models` is offered. */
+  modelsUrl?: string
 }
 
 export interface AIModelDescriptor {
@@ -98,14 +100,60 @@ export const aiProviderCatalog: AIProviderCatalog[] = [
         contextLength: 1048576
       }
     ]
+  },
+  {
+    id: 'trustedrouter',
+    label: 'TrustedRouter',
+    modelsUrl: 'https://api.trustedrouter.com/v1/models?output_modalities=text',
+    models: [
+      {
+        id: 'deepseek/deepseek-v4-flash',
+        label: 'DeepSeek: DeepSeek V4 Flash 0423',
+        contextLength: 1048576,
+        default: true
+      },
+      {
+        id: 'openai/gpt-6-luna',
+        label: 'OpenAI: GPT-6 Luna',
+        contextLength: 1050000
+      },
+      {
+        id: 'anthropic/claude-sonnet-5.6',
+        label: 'Anthropic: Claude Sonnet 5.6',
+        contextLength: 1000000
+      },
+      {
+        id: 'google/gemini-3.8-flash',
+        label: 'Google: Gemini 3.8 Flash',
+        contextLength: 1048576
+      }
+    ]
   }
 ]
 
 export const findProvider = (id: string) => aiProviderCatalog.find((p) => p.id === id)
 
 /** Returns the wanted model if the provider has it, otherwise the provider's default. */
-export function resolveModel(providerId: AIProvider, wanted?: string | null): string {
-  const models = findProvider(providerId)?.models ?? []
-  const match = models.find((m) => m.id === wanted) ?? models.find((m) => m.default)
-  return match?.id ?? ''
+export function resolveModel(
+  providerId: AIProvider,
+  wanted?: string | null,
+  liveModels?: AIModelDescriptor[]
+): string {
+  const provider = findProvider(providerId)
+  // Only the full list can tell that a model is gone
+  if (wanted && provider?.modelsUrl && !liveModels) return wanted
+  const models = liveModels ?? provider?.models ?? []
+  const defaultId = provider?.models.find((m) => m.default)?.id
+  const match = [wanted, defaultId].find((id) => models.some((m) => m.id === id))
+  return match ?? models[0]?.id ?? ''
+}
+
+/** The models to choose from. The picker is blank for a chosen model that is not among them. */
+export function pickerModels(
+  providerId: AIProvider,
+  chosen: string,
+  liveModels?: AIModelDescriptor[]
+): AIModelDescriptor[] {
+  const models = liveModels ?? findProvider(providerId)?.models ?? []
+  return models.some((m) => m.id === chosen) ? models : [...models, { id: chosen, label: chosen }]
 }

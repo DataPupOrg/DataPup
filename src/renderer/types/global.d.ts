@@ -1,5 +1,5 @@
 import type { TakeawayRequest, TakeawayResponse } from '../../shared/takeaway'
-import type { AIProvider } from '../lib/chat/models'
+import type { AIModelDescriptor, AIProvider } from '../lib/chat/models'
 import type { QueryExecutionResult, TableFilter } from './tabs'
 
 declare global {
@@ -149,6 +149,9 @@ declare global {
         }>
         explainResult: (request: TakeawayRequest) => Promise<TakeawayResponse>
         cancel: (requestId: string) => Promise<boolean>
+        listModels: (
+          provider: AIProvider
+        ) => Promise<{ success: boolean; models: AIModelDescriptor[] }>
       }
       on: (channel: string, callback: (event: any, ...args: any[]) => void) => () => void
       secureStorage: {

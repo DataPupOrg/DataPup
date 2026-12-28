@@ -7,7 +7,13 @@ import React, {
   useRef,
   useState
 } from 'react'
-import { findProvider, resolveModel, type AIProvider } from '../lib/chat/models'
+import {
+  findProvider,
+  pickerModels,
+  resolveModel,
+  type AIModelDescriptor,
+  type AIProvider
+} from '../lib/chat/models'
 import { askAboutTables, isSameTable, type TableRef } from '../lib/chat/tables'
 import { turnsReducer, type ChatTurn } from '../lib/chat/turns'
 import type { TakeawayResponse } from '../../shared/takeaway'
@@ -43,6 +49,8 @@ interface ChatContextType {
   /** A chat can hold rows shared with its provider, so it must not move to another one. */
   isProviderLocked: boolean
   model: string
+  /** The models to choose from. */
+  models: AIModelDescriptor[]
   keyStatus: 'checking' | 'missing' | 'ready'
   isEditingKey: boolean
   /** Whether the model may read rows from the database. */
@@ -103,6 +111,7 @@ export function ChatProvider({
   const [model, setModelState] = useState(() =>
     resolveModel(provider, localStorage.getItem(MODEL_KEY))
   )
+  const [liveModels, setLiveModels] = useState<Partial<Record<AIProvider, AIModelDescriptor[]>>>({})
   const [keyStatus, setKeyStatus] = useState<ChatContextType['keyStatus']>('checking')
   const [isEditingKey, setIsEditingKey] = useState(false)
   const [shareRows, setShareRowsState] = useState(
@@ -122,6 +131,22 @@ export function ChatProvider({
       .has(`ai-api-key-${provider}`)
       .then((hasKey) => current && setKeyStatus(hasKey ? 'ready' : 'missing'))
       .catch(() => current && setKeyStatus('missing'))
+    return () => {
+      current = false
+    }
+  }, [provider])
+
+  useEffect(() => {
+    if (!findProvider(provider)?.modelsUrl) return
+    let current = true
+    window.api.ai
+      .listModels(provider)
+      .then(({ success, models }) => {
+        if (!current || !success) return
+        setLiveModels((prev) => ({ ...prev, [provider]: models }))
+        setModelState((chosen) => resolveModel(provider, chosen, models))
+      })
+      .catch(() => {})
     return () => {
       current = false
     }
@@ -325,6 +350,7 @@ export function ChatProvider({
     provider,
     isProviderLocked: turns.some((turn) => turn.status !== 'failed'),
     model,
+    models: pickerModels(provider, model, liveModels[provider]),
     keyStatus,
     isEditingKey,
     shareRows,

@@ -127,6 +127,18 @@ export class LangChainAgent {
             }
           } as any
         })
+      case 'trustedrouter':
+        return new ChatOpenAI({
+          apiKey,
+          model,
+          maxRetries: MAX_RETRIES,
+          configuration: {
+            baseURL: 'https://api.trustedrouter.com/v1',
+            defaultHeaders: {
+              'X-Title': 'DataPup'
+            }
+          } as any
+        })
       case 'claude':
         return new ChatAnthropic({
           apiKey,
