@@ -147,6 +147,7 @@
     "readline-sync": "^1.4.10",
     "remark-gfm": "^4.0.1",
     "sharp": "^0.35.6",
+    "sql-formatter": "^15.10.1",
     "typescript": "^5.8.3",
     "uuid": "^11.1.0",
     "vite": "^6.0.0",

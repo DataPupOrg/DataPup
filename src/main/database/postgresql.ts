@@ -1,4 +1,4 @@
-import { BaseDatabaseManager } from './base'
+import { BaseDatabaseManager, filledIn } from './base'
 import { errorMessage } from './errors'
 import { QueryQueue } from './queryQueue'
 import {
@@ -42,6 +42,13 @@ interface PostgreSQLConnection {
   queue: QueryQueue
 }
 
+// Date, timestamp, interval, point and circle types. As JavaScript values they lose
+// precision or shift with the time zone, so they are kept as the server wrote them.
+const TEXT_TYPES = new Set([1082, 1114, 1184, 1186, 600, 718])
+
+const LOST_CONNECTION =
+  'The server closed the connection. Disconnect, then open the connection again.'
+
 class PostgreSQLManager extends BaseDatabaseManager {
   protected connections: Map<string, PostgreSQLConnection> = new Map()
 
@@ -56,7 +63,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
       }
 
       // Import Client from pg dynamically
-      const { Client } = await import('pg')
+      const { Client, types } = await import('pg')
 
       // Create PostgreSQL client configuration
       const clientConfig = {
@@ -67,10 +74,21 @@ class PostgreSQLManager extends BaseDatabaseManager {
         password: config.password,
         ssl: (config.ssl || config.secure) && { rejectUnauthorized: !config.allowSelfSigned },
         connectionTimeoutMillis: config.timeout || 30000,
-        query_timeout: 300000 // 5 minutes query timeout
+        query_timeout: 300000, // 5 minutes query timeout
+        types: {
+          getTypeParser: (oid: number, format?: any): any =>
+            TEXT_TYPES.has(oid) ? String : types.getTypeParser(oid, format)
+        }
       }
 
       const client = new Client(clientConfig)
+
+      // Without a listener, a connection that drops while idle is an uncaught exception
+      client.on('error', (error) => {
+        console.error('PostgreSQL connection lost:', error.message)
+        const lost = this.connections.get(connectionId)
+        if (lost) lost.isConnected = false
+      })
 
       // Connect to PostgreSQL
       await client.connect()
@@ -100,6 +118,9 @@ class PostgreSQLManager extends BaseDatabaseManager {
         lastUsed: new Date(),
         queue: new QueryQueue(async () => {
           const canceller = new Client(clientConfig)
+          canceller.on('error', (error) =>
+            console.error('PostgreSQL cancel failed:', error.message)
+          )
           await canceller.connect()
           try {
             await canceller.query('SELECT pg_cancel_backend($1)', [(client as any).processID])
@@ -143,6 +164,10 @@ class PostgreSQLManager extends BaseDatabaseManager {
       this.readonlyConnections.delete(connectionId)
     }
     return { success: true, message: 'Disconnected from PostgreSQL' }
+  }
+
+  isConnected(connectionId: string): boolean {
+    return this.connections.get(connectionId)?.isConnected ?? false
   }
 
   getCapabilities(): DatabaseCapabilities {
@@ -219,8 +244,11 @@ class PostgreSQLManager extends BaseDatabaseManager {
     queryId?: string
   ): Promise<QueryResult> {
     const connection = this.connections.get(connectionId)
-    if (!connection || !connection.isConnected) {
+    if (!connection) {
       throw new Error('No active PostgreSQL connection')
+    }
+    if (!connection.isConnected) {
+      return { success: false, error: LOST_CONNECTION, message: LOST_CONNECTION, data: [] }
     }
 
     // Validate read-only connections
@@ -537,7 +565,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
         return `${escapedColumn} ${operator} ${this.escapeValue(value)}`
       case 'LIKE':
       case 'NOT LIKE':
-        return `${escapedColumn} ${operator} ${this.escapeValue(value)}`
+        return `CAST(${escapedColumn} AS TEXT) ${operator} ${this.escapeValue(`%${value}%`)}`
       case 'IN':
       case 'NOT IN':
         if (Array.isArray(value)) {
@@ -576,13 +604,13 @@ class PostgreSQLManager extends BaseDatabaseManager {
 
     const qualifiedTable = this.qualifyTable(table)
 
-    const columns = Object.keys(data)
-    const values = Object.values(data)
+    const entries = filledIn(data)
+    const columns = entries.map(([col]) => this.escapeIdentifier(col)).join(', ')
+    const values = entries.map(([, val]) => this.escapeValue(val)).join(', ')
 
-    const escapedColumns = columns.map((col) => this.escapeIdentifier(col)).join(', ')
-    const escapedValues = values.map((val) => this.escapeValue(val)).join(', ')
-
-    const sql = `INSERT INTO ${qualifiedTable} (${escapedColumns}) VALUES (${escapedValues})`
+    const sql = entries.length
+      ? `INSERT INTO ${qualifiedTable} (${columns}) VALUES (${values})`
+      : `INSERT INTO ${qualifiedTable} DEFAULT VALUES`
 
     const result = await this.query(connectionId, sql)
     return result as InsertResult

@@ -3,6 +3,7 @@ import { PostgreSQLManager } from './postgresql'
 
 const client = {
   connect: vi.fn(),
+  on: vi.fn(),
   query: vi.fn(),
   end: vi.fn(),
   getTransactionStatus: vi.fn(),
@@ -10,6 +11,7 @@ const client = {
 }
 
 vi.mock('pg', () => ({
+  types: { getTypeParser: vi.fn() },
   Client: vi.fn(function () {
     return client
   })
@@ -28,6 +30,7 @@ let manager: PostgreSQLManager
 
 beforeEach(async () => {
   client.connect.mockReset()
+  client.on.mockReset()
   client.end.mockReset()
   client.query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 })
   client.getTransactionStatus.mockReset().mockReturnValue('I')
@@ -102,7 +105,28 @@ describe('disconnect', () => {
   })
 })
 
+describe('a lost connection', () => {
+  it('fails the next query with advice instead of crashing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const [, onError] = client.on.mock.calls.find(([event]) => event === 'error')!
+    onError(new Error('terminating connection'))
+
+    expect(manager.isConnected('c1')).toBe(false)
+    const result = await manager.query('c1', 'SELECT 1')
+    expect(result.error).toMatch(/server closed the connection/)
+    expect((await manager.disconnect('c1')).success).toBe(true)
+  })
+})
+
 describe('queryTable', () => {
+  it('looks for the value anywhere in a column of any type', async () => {
+    await manager.queryTable('c1', {
+      table: 'users',
+      filters: [{ column: 'id', operator: 'LIKE', value: '4' }]
+    })
+    expect(lastSql()).toBe(`SELECT * FROM "public"."users" WHERE CAST("id" AS TEXT) LIKE '%4%'`)
+  })
+
   it('applies the same filter to the page and the total count', async () => {
     client.query
       .mockResolvedValueOnce({ rows: [{ id: 1 }, { id: 2 }], rowCount: 2 })
@@ -129,6 +153,13 @@ describe('row operations', () => {
   it('defaults to the public schema and quotes identifiers', async () => {
     await manager.updateRow('c1', 'users', { id: 1 }, { 'full name': "O'Brien" })
     expect(lastSql()).toBe(`UPDATE "public"."users" SET "full name" = 'O''Brien' WHERE "id" = 1`)
+  })
+
+  it('leaves blank cells to the column defaults', async () => {
+    await manager.insertRow('c1', 'users', { id: '', name: 'x' })
+    expect(lastSql()).toBe(`INSERT INTO "public"."users" ("name") VALUES ('x')`)
+    await manager.insertRow('c1', 'users', { id: '' })
+    expect(lastSql()).toBe(`INSERT INTO "public"."users" DEFAULT VALUES`)
   })
 
   it('writes objects as JSON', async () => {

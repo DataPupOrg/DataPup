@@ -3,6 +3,7 @@ import { MySQLManager } from './mysql'
 
 const client = {
   execute: vi.fn(),
+  on: vi.fn(),
   query: vi.fn(),
   end: vi.fn(),
   beginTransaction: vi.fn(),
@@ -71,6 +72,14 @@ describe('queryTable', () => {
     expect(executedSql()[0]).toBe(
       "SELECT * FROM `shop`.`odd``name` WHERE `path` = 'C:\\\\it''s' LIMIT 5"
     )
+  })
+
+  it('looks for the value anywhere in the column', async () => {
+    await manager.queryTable('c1', {
+      table: 'users',
+      filters: [{ column: 'name', operator: 'LIKE', value: 'pie' }]
+    })
+    expect(executedSql()).toEqual(["SELECT * FROM `users` WHERE `name` LIKE '%pie%'"])
   })
 
   it('omits WHERE when no filter is complete', async () => {
@@ -146,6 +155,30 @@ describe('executeBulkOperations', () => {
       ['DELETE FROM `shop`.`users` WHERE `id` = ?', [1]]
     ])
     expect(client.commit).toHaveBeenCalledOnce()
+  })
+
+  it('leaves blank cells of a new row to the column defaults', async () => {
+    client.execute.mockResolvedValue([{ affectedRows: 1 }])
+    await manager.executeBulkOperations('c1', [
+      { type: 'insert', table: 'users', data: { id: '', name: 'x' } },
+      { type: 'insert', table: 'users', data: { id: '' } }
+    ])
+    expect(client.execute.mock.calls).toEqual([
+      ['INSERT INTO `users` (`name`) VALUES (?)', ['x']],
+      ['INSERT INTO `users` () VALUES ()', []]
+    ])
+  })
+
+  it('compares long keys as text too, so they are not rounded', async () => {
+    client.execute.mockResolvedValue([{ affectedRows: 1 }])
+    const id = '9007199254740993'
+    await manager.executeBulkOperations('c1', [
+      { type: 'delete', table: 'users', primaryKey: { id } }
+    ])
+    expect(client.execute).toHaveBeenCalledWith(
+      'DELETE FROM `users` WHERE `id` = ? AND CAST(`id` AS CHAR) = ?',
+      [id, id]
+    )
   })
 
   it('rolls back when an operation fails', async () => {

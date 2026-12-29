@@ -22,6 +22,11 @@ import {
   OverviewQueries
 } from './interface'
 
+/** The table view sends '' for cells left blank. Leaving them out applies column defaults. */
+export function filledIn(row: Record<string, any>): [string, any][] {
+  return Object.entries(row).filter(([, value]) => value !== '' && value !== undefined)
+}
+
 export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
   protected connections: Map<string, any> = new Map()
   protected readonlyConnections: Set<string> = new Set()

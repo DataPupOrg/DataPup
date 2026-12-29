@@ -1,4 +1,4 @@
-import { BaseDatabaseManager } from './base'
+import { BaseDatabaseManager, filledIn } from './base'
 import { errorMessage } from './errors'
 import { QueryQueue } from './queryQueue'
 import {
@@ -40,6 +40,14 @@ interface MySQLConnection {
   queue: QueryQueue
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1'])
+
+// Longer whole numbers can be rounded when the server compares them with text
+const LONG_INTEGER = /^-?\d{16,}$/
+
+const LOST_CONNECTION =
+  'The server closed the connection. Disconnect, then open the connection again.'
+
 class MySQLManager extends BaseDatabaseManager {
   protected connections: Map<string, MySQLConnection> = new Map()
 
@@ -64,7 +72,14 @@ class MySQLManager extends BaseDatabaseManager {
         user: config.username,
         password: config.password,
         connectTimeout: config.timeout || 30000,
-        charset: 'utf8mb4'
+        charset: 'utf8mb4',
+        // Whole numbers above 2^53 arrive as text, because a JavaScript number rounds them
+        supportBigNumbers: true,
+        // Dates arrive as the server wrote them, without a time zone shift
+        dateStrings: true,
+        // MySQL 8 logins without TLS need the server's public key. Someone on the network
+        // could swap that key, so it is only trusted from this computer.
+        allowPublicKeyRetrieval: LOCAL_HOSTS.has(config.host.toLowerCase())
       }
 
       // Handle SSL configuration
@@ -76,6 +91,17 @@ class MySQLManager extends BaseDatabaseManager {
 
       // Create connection
       const client = await mysql.createConnection(connectionConfig)
+
+      const markLost = () => {
+        const lost = this.connections.get(connectionId)
+        if (lost) lost.isConnected = false
+      }
+      // Without a listener, a lost connection can be an uncaught exception
+      client.on('error', (error) => {
+        console.error('MySQL connection lost:', error.message)
+        markLost()
+      })
+      client.on('end', markLost)
 
       // Test connection with a simple query
       await client.execute('SELECT 1')
@@ -194,11 +220,11 @@ class MySQLManager extends BaseDatabaseManager {
 
   async query(connectionId: string, sql: string, queryId?: string): Promise<QueryResult> {
     const connection = this.connections.get(connectionId)
-    if (!connection || !connection.isConnected) {
-      return {
-        success: false,
-        message: 'Not connected to MySQL database'
-      }
+    if (!connection) {
+      return { success: false, message: 'Not connected to MySQL database' }
+    }
+    if (!connection.isConnected) {
+      return { success: false, message: LOST_CONNECTION, error: LOST_CONNECTION }
     }
 
     try {
@@ -441,7 +467,7 @@ class MySQLManager extends BaseDatabaseManager {
         return `${column} ${operator} ${this.escapeValue(value)}`
       case 'LIKE':
       case 'NOT LIKE':
-        return `${column} ${operator} ${this.escapeValue(value)}`
+        return `${column} ${operator} ${this.escapeValue(`%${value}%`)}`
       case 'IN':
       case 'NOT IN':
         if (Array.isArray(value)) {
@@ -562,7 +588,11 @@ class MySQLManager extends BaseDatabaseManager {
   }
 
   private buildBulkStatement(operation: BulkOperation): { sql: string; params: any[] } {
-    const { type, database, data = {} } = operation
+    const { type, database } = operation
+    const data =
+      type === 'insert'
+        ? Object.fromEntries(filledIn(operation.data ?? {}))
+        : (operation.data ?? {})
     const key = operation.primaryKey || operation.where || {}
     const table = database
       ? `${this.escapeIdentifier(database)}.${this.escapeIdentifier(operation.table)}`
@@ -574,11 +604,18 @@ class MySQLManager extends BaseDatabaseManager {
 
     const columns = Object.keys(data).map((column) => this.escapeIdentifier(column))
     const assignments = columns.map((column) => `${column} = ?`).join(', ')
-    const conditions = Object.keys(key)
-      .map((column) => `${this.escapeIdentifier(column)} = ?`)
+    const keyParams: any[] = []
+    const conditions = Object.entries(key)
+      .map(([name, value]) => {
+        const column = this.escapeIdentifier(name)
+        const param = this.toParam(value)
+        keyParams.push(param)
+        if (!LONG_INTEGER.test(String(param))) return `${column} = ?`
+        keyParams.push(param)
+        return `${column} = ? AND CAST(${column} AS CHAR) = ?`
+      })
       .join(' AND ')
     const dataParams = Object.values(data).map((value) => this.toParam(value))
-    const keyParams = Object.values(key).map((value) => this.toParam(value))
 
     switch (type) {
       case 'insert':
