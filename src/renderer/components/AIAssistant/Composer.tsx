@@ -90,7 +90,7 @@ export function Composer() {
                 variant="ghost"
                 color="gray"
                 aria-label="Model"
-                title={findProvider(provider)?.models.find((m) => m.id === model)?.label}
+                title={chat.models.find((m) => m.id === model)?.label}
               />
               <Select.Content position="popper" side="top" align="start">
                 {chat.models.map((m) => (
