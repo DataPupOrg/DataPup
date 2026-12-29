@@ -33,7 +33,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [isAutomatic, setIsAutomatic] = useState(
     () => localStorage.getItem(AUTOMATIC_KEY) !== 'false'
   )
-  const [isDownloading, setIsDownloading] = useState(false)
+  const [downloading, setDownloading] = useState<string | null>(null)
   const [manualCheck, setManualCheck] = useState<ManualCheck | null>(null)
   const lastCheck = useRef(0)
 
@@ -77,7 +77,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     const { success, update } = await check()
     if (update) {
       saveDismissed('')
-      setIsDownloading(false)
+      setDownloading(null)
     } else {
       setManualCheck(success ? 'latest' : 'failed')
     }
@@ -88,13 +88,13 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       value={{
         version,
         update: found && found.version !== dismissed ? found : null,
-        isDownloading,
+        isDownloading: found !== null && found.version === downloading,
         isAutomatic,
         manualCheck,
         setAutomatic,
         checkNow,
         dismiss: () => found && saveDismissed(found.version),
-        startDownload: () => setIsDownloading(true)
+        startDownload: () => found && setDownloading(found.version)
       }}
     >
       {children}
