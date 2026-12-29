@@ -93,7 +93,7 @@ export function Composer() {
                 title={findProvider(provider)?.models.find((m) => m.id === model)?.label}
               />
               <Select.Content position="popper" side="top" align="start">
-                {findProvider(provider)?.models.map((m) => (
+                {chat.models.map((m) => (
                   <Select.Item key={m.id} value={m.id}>
                     {m.label}
                   </Select.Item>

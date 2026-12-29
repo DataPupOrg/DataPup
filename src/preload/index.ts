@@ -61,7 +61,8 @@ const api = {
   ai: {
     process: (request: any) => ipcRenderer.invoke('ai:process', request),
     explainResult: (request: any) => ipcRenderer.invoke('ai:explainResult', request),
-    cancel: (requestId: string) => ipcRenderer.invoke('ai:cancel', requestId)
+    cancel: (requestId: string) => ipcRenderer.invoke('ai:cancel', requestId),
+    listModels: (provider: string) => ipcRenderer.invoke('ai:listModels', provider)
   },
   exports: {
     start: (request: any) => ipcRenderer.invoke('export:start', request),
