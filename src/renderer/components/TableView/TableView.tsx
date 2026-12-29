@@ -9,7 +9,6 @@ import {
   TextField,
   Table,
   Badge,
-  DropdownMenu,
   ContextMenu,
   Dialog
 } from '@radix-ui/themes'
@@ -23,13 +22,14 @@ import {
 } from '@radix-ui/react-icons'
 import { Skeleton, Pagination } from '../ui'
 import { TableFilter, QueryExecutionResult } from '../../types/tabs'
-import { exportToCSV, exportToJSON } from '../../utils/exportData'
 import { shiftCellKeys, shiftRowKeys, shiftRowSet } from '../../utils/rowIndexes'
-import { cellText, parseCellText } from '../../utils/cellValue'
+import { cellText } from '../../../shared/cellText'
+import { parseCellText } from '../../utils/cellValue'
 import { plural } from '../../utils/plural'
 import { shortTableName } from '../../lib/chat/tables'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { EmptyState } from '../EmptyState'
+import { ExportMenu } from '../ExportMenu'
 import './TableView.css'
 import { v4 as uuidv4 } from 'uuid'
 import Editor from '@monaco-editor/react'
@@ -1075,62 +1075,32 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
                 </>
               )}
               {result?.success && result.data && result.data.length > 0 && (
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    <Button
-                      size="1"
-                      variant="soft"
-                      title="Export data"
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <DownloadIcon />
-                    </Button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content>
-                    <DropdownMenu.Label>Current Page</DropdownMenu.Label>
-                    <DropdownMenu.Item
-                      onClick={() =>
-                        exportToCSV(result.data || [], `${tableName}-page${currentPage}-export.csv`)
-                      }
-                    >
-                      Export as CSV
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onClick={() =>
-                        exportToJSON(
-                          result.data || [],
-                          `${tableName}-page${currentPage}-export.json`
-                        )
-                      }
-                    >
-                      Export as JSON
-                    </DropdownMenu.Item>
-                    {totalRows > pageSize && (
-                      <>
-                        <DropdownMenu.Separator />
-                        <DropdownMenu.Label>
-                          All Data ({totalRows.toLocaleString()} rows)
-                        </DropdownMenu.Label>
-                        <DropdownMenu.Item
-                          onClick={async () => {
-                            // TODO: Implement streaming export for large datasets
-                            alert('Export all data feature coming soon!')
-                          }}
-                        >
-                          Export all as CSV
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          onClick={async () => {
-                            // TODO: Implement streaming export for large datasets
-                            alert('Export all data feature coming soon!')
-                          }}
-                        >
-                          Export all as JSON
-                        </DropdownMenu.Item>
-                      </>
-                    )}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
+                <ExportMenu
+                  connectionId={connectionId}
+                  visible={{
+                    label: 'This page',
+                    rows: result.data,
+                    fileName: `${tableName}-page${currentPage}-export`
+                  }}
+                  all={
+                    totalRows > pageSize
+                      ? {
+                          source: {
+                            database,
+                            table: tableName,
+                            filters: validFilters,
+                            orderBy: sortConfig
+                          },
+                          fileName: tableName,
+                          rowCount: totalRows
+                        }
+                      : undefined
+                  }
+                >
+                  <Button size="1" variant="soft" title="Export data" style={{ cursor: 'pointer' }}>
+                    <DownloadIcon />
+                  </Button>
+                </ExportMenu>
               )}
             </Flex>
           </Flex>

@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { ExecutionResult, FileDatabaseManager } from './file'
-import { ColumnSchema, OverviewQueries, TableFilter } from './interface'
+import { BATCH_SIZE, ColumnSchema, OverviewQueries, TableFilter } from './interface'
 
 const NUMBER_PATTERN = /^-?\d{1,15}(\.\d+)?$/
 
@@ -32,6 +32,18 @@ export class SQLiteManager extends FileDatabaseManager<Database.Database> {
     }
     const rows = statement.all() as Record<string, unknown>[]
     return { rows: rows.map(convertBigInts), affectedRows: 0 }
+  }
+
+  protected async *readBatches(client: Database.Database, sql: string) {
+    let batch: Record<string, unknown>[] = []
+    for (const row of client.prepare(sql).iterate() as Iterable<Record<string, unknown>>) {
+      batch.push(convertBigInts(row))
+      if (batch.length === BATCH_SIZE) {
+        yield batch
+        batch = []
+      }
+    }
+    yield batch
   }
 
   async getDatabases(

@@ -1,12 +1,14 @@
 import { existsSync } from 'fs'
 import { BaseDatabaseManager, filledIn } from './base'
 import { errorMessage } from './errors'
+import { QueryQueue } from './queryQueue'
 import {
   ConnectionResult,
   DatabaseCapabilities,
   DatabaseConfig,
   DeleteResult,
   InsertResult,
+  OnRows,
   QueryResult,
   QueryType,
   TableFilter,
@@ -20,6 +22,8 @@ export const IN_MEMORY_PATH = ':memory:'
 export interface FileConnection<Client> {
   path: string
   client: Client
+  /** Keeps other queries from interrupting an export. */
+  queue: QueryQueue
 }
 
 export interface ExecutionResult {
@@ -40,6 +44,10 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
   protected abstract open(path: string, readonly: boolean): Promise<Client>
   protected abstract close(client: Client): void
   protected abstract execute(client: Client, sql: string): Promise<ExecutionResult>
+  protected abstract readBatches(
+    client: Client,
+    sql: string
+  ): AsyncIterable<Record<string, unknown>[]>
 
   async connect(config: DatabaseConfig, connectionId: string): Promise<ConnectionResult> {
     const path = config.database?.trim()
@@ -52,7 +60,7 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
 
     try {
       const client = await this.open(path, Boolean(config.readonly))
-      this.connections.set(connectionId, { path, client })
+      this.connections.set(connectionId, { path, client, queue: new QueryQueue(async () => {}) })
       if (config.readonly) {
         this.readonlyConnections.add(connectionId)
       }
@@ -122,7 +130,9 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
 
     const queryType = this.detectQueryType(sql)
     try {
-      const { rows, affectedRows } = await this.execute(connection.client, sql)
+      const { rows, affectedRows } = await connection.queue.run(() =>
+        this.execute(connection.client, sql)
+      )
       return this.createQueryResult(
         true,
         'Query executed successfully',
@@ -138,15 +148,41 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
   }
 
   async queryTable(connectionId: string, options: TableQueryOptions): Promise<QueryResult> {
-    const { database, table, filters = [], orderBy = [], limit, offset, skipTotal } = options
+    const { limit, offset, skipTotal } = options
 
-    let source = `FROM ${this.qualifyTable(connectionId, table, database)}`
+    const result = await this.query(connectionId, this.tableSelect(connectionId, options))
+    if (!result.success || !limit || skipTotal) return result
+
+    const source = this.tableSource(connectionId, options)
+    const count = await this.query(connectionId, `SELECT COUNT(*) AS total ${source}`)
+    if (!count.success) return result
+
+    const totalRows = Number(count.data![0].total)
+    const rowsSeen = (offset ?? 0) + result.data!.length
+    return { ...result, totalRows, hasMore: rowsSeen < totalRows }
+  }
+
+  protected async streamRows(connectionId: string, sql: string, onRows: OnRows): Promise<void> {
+    const connection = this.connections.get(connectionId)
+    if (!connection) throw new Error(`Not connected to ${this.label}`)
+
+    await connection.queue.run(async () => {
+      for await (const rows of this.readBatches(connection.client, sql)) await onRows(rows)
+    })
+  }
+
+  private tableSource(
+    connectionId: string,
+    { database, table, filters = [] }: TableQueryOptions
+  ): string {
+    const source = `FROM ${this.qualifyTable(connectionId, table, database)}`
     const conditions = filters.map((filter) => this.buildWhereClause(filter)).filter(Boolean)
-    if (conditions.length > 0) {
-      source += ` WHERE ${conditions.join(' AND ')}`
-    }
+    return conditions.length > 0 ? `${source} WHERE ${conditions.join(' AND ')}` : source
+  }
 
-    let sql = `SELECT * ${source}`
+  protected tableSelect(connectionId: string, options: TableQueryOptions): string {
+    const { orderBy = [], limit, offset } = options
+    let sql = `SELECT * ${this.tableSource(connectionId, options)}`
     if (orderBy.length > 0) {
       const columns = orderBy.map(
         ({ column, direction }) =>
@@ -158,16 +194,7 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
       sql += ` LIMIT ${limit}`
       if (offset) sql += ` OFFSET ${offset}`
     }
-
-    const result = await this.query(connectionId, sql)
-    if (!result.success || !limit || skipTotal) return result
-
-    const count = await this.query(connectionId, `SELECT COUNT(*) AS total ${source}`)
-    if (!count.success) return result
-
-    const totalRows = Number(count.data![0].total)
-    const rowsSeen = (offset ?? 0) + result.data!.length
-    return { ...result, totalRows, hasMore: rowsSeen < totalRows }
+    return sql
   }
 
   async insertRow(

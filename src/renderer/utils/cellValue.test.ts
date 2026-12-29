@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { cellText, parseCellText } from './cellValue'
+import { cellText } from '../../shared/cellText'
+import { parseCellText } from './cellValue'
 
 test.each([
   [null, ''],

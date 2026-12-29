@@ -30,6 +30,7 @@ data-pup/
 │   │   │   ├── history.ts        # Earlier turns that go with a question
 │   │   │   ├── queryReview.ts    # Checks the SQL in an answer
 │   │   │   └── tools/            # Lookups the model can make
+│   │   ├── exports.ts    # Saves whole tables and queries to a file
 │   │   └── utils/      # Utilities (logger, etc.)
 │   ├── preload/        # Preload scripts for IPC
 │   └── renderer/       # React application

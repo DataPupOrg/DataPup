@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MariaDBManager } from './mariadb'
+import type { OnRows } from './interface'
 import { MySQLManager } from './mysql'
 import { PostgreSQLManager } from './postgresql'
 
@@ -148,6 +149,79 @@ describe.each(SERVERS)('$type server', (server) => {
 
       await run(`UPDATE treats SET recipe = '{"egg": 2}'`)
       expect((await run('SELECT recipe FROM treats'))[0].recipe).toEqual({ egg: 2 })
+    })
+
+    describe('exports', () => {
+      const names = async (read: (onRows: OnRows) => Promise<void>) => {
+        const all: string[] = []
+        await read(async (rows) => void all.push(...rows.map((row) => row.name)))
+        return all
+      }
+
+      beforeEach(async () => {
+        const values = Array.from({ length: 2500 }, (_, i) => `(${i + 1}, 'treat ${i + 1}')`)
+        await run(`INSERT INTO treats (id, name) VALUES ${values.join(', ')}`)
+      })
+
+      it('reads every row that matches, in the order on screen', async () => {
+        const options = {
+          database,
+          table,
+          filters: [{ column: 'name', operator: 'LIKE' as const, value: 'treat' }],
+          orderBy: [{ column: 'id', direction: 'desc' as const }]
+        }
+        const all = await names((onRows) => manager.streamTable('c1', options, onRows, 'e1'))
+        expect(all).toEqual(Array.from({ length: 2500 }, (_, i) => `treat ${2500 - i}`))
+      })
+
+      it('reads the same values as the table view', async () => {
+        await run(`UPDATE treats SET seen = '2026-03-08 10:00:00.123456'`)
+        const options = { database, table, orderBy: [{ column: 'id', direction: 'desc' as const }] }
+        const page = await manager.queryTable('c1', { ...options, limit: 2 })
+        const exported: any[] = []
+        await manager.streamTable('c1', options, async (rows) => void exported.push(...rows), 'e1')
+        expect(exported.slice(0, 2)).toEqual(page.data)
+      })
+
+      // DataPup prepares every statement, and MySQL cannot prepare BEGIN
+      it.skipIf(server.type === 'mysql')(
+        'sees rows of an open transaction and leaves it open',
+        async () => {
+          await run('BEGIN')
+          await run(`INSERT INTO treats (id, name) VALUES (9000, 'unsaved')`)
+          const sql = 'SELECT name FROM treats WHERE id = 9000;'
+          expect(await names((onRows) => manager.streamQuery('c1', sql, onRows, 'e1'))).toEqual([
+            'unsaved'
+          ])
+          await run('ROLLBACK')
+          expect(await run('SELECT name FROM treats WHERE id = 9000')).toEqual([])
+        }
+      )
+
+      it('stops when a batch cannot be saved, and keeps the connection', async () => {
+        const fail = () => Promise.reject(new Error('Disk full'))
+        const sql = 'SELECT a.name FROM treats a, treats b, treats c'
+        await expect(manager.streamQuery('c1', sql, fail, 'e1')).rejects.toThrow('Disk full')
+        expect(await run('SELECT 1 AS one')).toEqual([{ one: 1 }])
+      })
+
+      it('can be cancelled before the first row', async () => {
+        const sql = 'SELECT COUNT(*) AS name FROM treats a, treats b, treats c'
+        const running = names((onRows) => manager.streamQuery('c1', sql, onRows, 'e1'))
+        const stopped = expect(running).rejects.toThrow()
+        await vi.waitFor(async () => {
+          expect((await manager.cancelQuery('c1', 'e1')).success).toBe(true)
+        })
+        await stopped
+        expect(await run('SELECT 1 AS one')).toEqual([{ one: 1 }])
+      })
+
+      it('reports SQL errors and refuses writes', async () => {
+        const read = (sql: string) => names((onRows) => manager.streamQuery('c1', sql, onRows, 'e'))
+        await expect(read('SELECT nope FROM treats')).rejects.toThrow(/nope/)
+        await expect(read('DELETE FROM treats')).rejects.toThrow(/not allowed/)
+        expect(await run('SELECT 1 AS one')).toEqual([{ one: 1 }])
+      })
     })
 
     it('explains a lost connection', async () => {

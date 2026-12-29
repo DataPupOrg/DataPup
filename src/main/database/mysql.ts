@@ -17,7 +17,9 @@ import {
   TablesResult,
   TableColumnsResult,
   TableSchemaResult,
-  OverviewQueries
+  OverviewQueries,
+  OnRows,
+  BATCH_SIZE
 } from './interface'
 
 interface MySQLConfig {
@@ -404,43 +406,18 @@ class MySQLManager extends BaseDatabaseManager {
     sessionId?: string
   ): Promise<QueryResult> {
     try {
-      const { database, table, filters = [], orderBy = [], limit, offset, skipTotal } = options
-
-      const name = this.escapeIdentifier(table)
-      let fromClause = `FROM ${database ? `${this.escapeIdentifier(database)}.${name}` : name}`
-
-      // Add WHERE clause if filters are provided
-      if (filters.length > 0) {
-        const whereConditions = filters
-          .map((filter) => this.buildWhereClause(filter))
-          .filter(Boolean)
-        if (whereConditions.length > 0) {
-          fromClause += ` WHERE ${whereConditions.join(' AND ')}`
-        }
-      }
-
-      let sql = `SELECT * ${fromClause}`
-
-      // Add ORDER BY clause if specified
-      if (orderBy.length > 0) {
-        const orderClauses = orderBy.map(
-          (order) => `${this.escapeIdentifier(order.column)} ${order.direction.toUpperCase()}`
-        )
-        sql += ` ORDER BY ${orderClauses.join(', ')}`
-      }
-
-      // Add LIMIT and OFFSET
-      if (limit) {
-        sql += ` LIMIT ${limit}`
-        if (offset) {
-          sql += ` OFFSET ${offset}`
-        }
-      }
-
-      const result = await this.query(connectionId, sql, sessionId)
+      const { limit, offset, skipTotal } = options
+      const result = await this.query(
+        connectionId,
+        this.tableSelect(connectionId, options),
+        sessionId
+      )
 
       if (result.success && limit && !skipTotal) {
-        const count = await this.query(connectionId, `SELECT COUNT(*) AS total ${fromClause}`)
+        const count = await this.query(
+          connectionId,
+          `SELECT COUNT(*) AS total ${this.tableSource(options)}`
+        )
         if (count.success && count.data?.[0]) {
           result.totalRows = Number(count.data[0].total)
           result.hasMore = (offset || 0) + (result.data?.length || 0) < result.totalRows
@@ -455,6 +432,65 @@ class MySQLManager extends BaseDatabaseManager {
         error: error.message
       }
     }
+  }
+
+  protected async streamRows(
+    connectionId: string,
+    sql: string,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void> {
+    const connection = this.connections.get(connectionId)
+    if (!connection?.isConnected) throw new Error(LOST_CONNECTION)
+
+    await connection.queue.run(async () => {
+      // The promise client cannot stream, so this uses the client it wraps
+      const command = connection.client.connection.execute(sql)
+      const finished = new Promise<void>((resolve) => {
+        command.once('end', resolve)
+        command.on('error', () => resolve())
+      })
+      try {
+        let batch: Record<string, any>[] = []
+        for await (const row of command.stream({ highWaterMark: BATCH_SIZE })) {
+          batch.push(row)
+          if (batch.length === BATCH_SIZE) {
+            await onRows(batch)
+            batch = []
+          }
+        }
+        await onRows(batch)
+      } catch (error) {
+        // The server keeps sending rows until the query is killed
+        await this.cancelQuery(connectionId, queryId).catch(() => {})
+        throw error
+      } finally {
+        await finished
+      }
+    }, queryId)
+  }
+
+  private tableSource({ database, table, filters = [] }: TableQueryOptions): string {
+    const name = this.escapeIdentifier(table)
+    const source = `FROM ${database ? `${this.escapeIdentifier(database)}.${name}` : name}`
+    const conditions = filters.map((filter) => this.buildWhereClause(filter)).filter(Boolean)
+    return conditions.length > 0 ? `${source} WHERE ${conditions.join(' AND ')}` : source
+  }
+
+  protected tableSelect(_connectionId: string, options: TableQueryOptions): string {
+    const { orderBy = [], limit, offset } = options
+    let sql = `SELECT * ${this.tableSource(options)}`
+    if (orderBy.length > 0) {
+      const columns = orderBy.map(
+        ({ column, direction }) => `${this.escapeIdentifier(column)} ${direction.toUpperCase()}`
+      )
+      sql += ` ORDER BY ${columns.join(', ')}`
+    }
+    if (limit) {
+      sql += ` LIMIT ${limit}`
+      if (offset) sql += ` OFFSET ${offset}`
+    }
+    return sql
   }
 
   protected buildWhereClause(filter: TableFilter): string {

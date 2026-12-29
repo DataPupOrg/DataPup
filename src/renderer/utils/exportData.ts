@@ -1,13 +1,13 @@
+import { serializeRows } from '../../shared/exportRows'
+import { cellText } from '../../shared/cellText'
+
 export function exportToCSV(data: any[], filename: string = 'export.csv') {
   if (!data || data.length === 0) {
     console.warn('No data to export')
     return
   }
 
-  const csvContent = toCSV(data)
-
-  // Create blob and download
-  downloadFile(csvContent, filename, 'text/csv')
+  downloadFile(serializeRows(data, 'csv'), filename, 'text/csv')
 }
 
 export function exportToJSON(data: any[], filename: string = 'export.json') {
@@ -16,8 +16,7 @@ export function exportToJSON(data: any[], filename: string = 'export.json') {
     return
   }
 
-  const jsonContent = JSON.stringify(data, null, 2)
-  downloadFile(jsonContent, filename, 'application/json')
+  downloadFile(serializeRows(data, 'json'), filename, 'application/json')
 }
 
 export function exportToSQL(
@@ -39,7 +38,7 @@ export function exportToSQL(
       if (value === null || value === undefined) return 'NULL'
       if (typeof value === 'number') return value
       if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE'
-      return `'${escapeSQL(formatValue(value))}'`
+      return `'${escapeSQL(cellText(value))}'`
     })
 
     return `INSERT INTO ${tableName} (${headers.join(', ')}) VALUES (${values.join(', ')});`
@@ -47,33 +46,6 @@ export function exportToSQL(
 
   const sqlContent = sqlStatements.join('\n')
   downloadFile(sqlContent, filename, 'text/plain')
-}
-
-export function toCSV(data: any[]): string {
-  const headers = Object.keys(data[0])
-
-  return [
-    headers.map((header) => escapeCSVValue(header)).join(','),
-    ...data.map((row) => headers.map((header) => escapeCSVValue(row[header])).join(','))
-  ].join('\n')
-}
-
-function formatValue(value: any): string {
-  if (value instanceof Date) return value.toISOString()
-  if (typeof value === 'object') return JSON.stringify(value)
-  return String(value)
-}
-
-function escapeCSVValue(value: any): string {
-  if (value === null || value === undefined) return ''
-
-  const stringValue = formatValue(value)
-
-  if (/[",\r\n]/.test(stringValue)) {
-    return `"${stringValue.replace(/"/g, '""')}"`
-  }
-
-  return stringValue
 }
 
 function escapeSQL(value: string): string {

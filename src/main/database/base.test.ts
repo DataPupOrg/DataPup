@@ -25,6 +25,14 @@ class FakeManager extends BaseDatabaseManager {
     }
   }
 
+  protected tableSelect() {
+    return 'table'
+  }
+
+  protected async streamRows(_connectionId: string, sql: string) {
+    this.queries.push(sql)
+  }
+
   protected overviewQueries() {
     return { columns: 'columns', references: 'references' }
   }
