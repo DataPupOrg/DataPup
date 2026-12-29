@@ -1,6 +1,6 @@
 {
   "name": "data-pup",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "main": "./out/main/index.js",
   "desktopName": "DataPup.desktop",
   "scripts": {
