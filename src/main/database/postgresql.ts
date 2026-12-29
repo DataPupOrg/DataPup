@@ -370,7 +370,13 @@ class PostgreSQLManager extends BaseDatabaseManager {
          column_name,
          data_type,
          is_nullable,
-         column_default
+         column_default,
+         EXISTS (
+           SELECT 1 FROM pg_index i
+           JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+           WHERE i.indrelid = to_regclass(${this.quoteString(this.qualifyTable(tableName))})
+             AND i.indisprimary AND a.attname = column_name
+         ) AS is_primary_key
        FROM information_schema.columns
        WHERE table_name = ${this.quoteString(actualTableName)}
        AND table_schema = ${this.quoteString(schemaName)}
@@ -382,7 +388,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
         name: row.column_name,
         type: row.data_type,
         nullable: row.is_nullable === 'YES',
-        default: row.column_default
+        default: row.column_default,
+        isPrimaryKey: row.is_primary_key
       }))
 
       return {
@@ -597,8 +604,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (!connection || !connection.isConnected) {
       return {
         success: false,
-        message: 'Not connected to PostgreSQL',
-        error: 'No active connection'
+        message: LOST_CONNECTION,
+        error: LOST_CONNECTION
       }
     }
 
@@ -627,8 +634,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (!connection || !connection.isConnected) {
       return {
         success: false,
-        message: 'Not connected to PostgreSQL',
-        error: 'No active connection',
+        message: LOST_CONNECTION,
+        error: LOST_CONNECTION,
         affectedRows: 0
       }
     }
@@ -659,8 +666,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (!connection || !connection.isConnected) {
       return {
         success: false,
-        message: 'Not connected to PostgreSQL',
-        error: 'No active connection',
+        message: LOST_CONNECTION,
+        error: LOST_CONNECTION,
         affectedRows: 0
       }
     }

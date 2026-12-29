@@ -109,6 +109,12 @@ describe.each(SERVERS)('$type server', (server) => {
       expect(row.seen).toContain('10:00:00.123456')
     })
 
+    it('marks the primary key, which a cloned row leaves blank', async () => {
+      const { schema } = await manager.getTableSchema('c1', table, database)
+      const keys = schema!.filter((column) => column.isPrimaryKey).map((column) => column.name)
+      expect(keys).toEqual(['id'])
+    })
+
     it('adds a row with blank cells', async () => {
       await run('DELETE FROM treats')
       const blank = { id: '', name: 'ball', price: '', made: '', seen: '' }
@@ -131,6 +137,10 @@ describe.each(SERVERS)('$type server', (server) => {
       await manager.query('c1', server.dropConnection)
       await vi.waitFor(() => expect(manager.isConnected('c1')).toBe(false))
       expect((await manager.query('c1', 'SELECT 1')).error).toMatch(/closed the connection/)
+
+      const { results, error } = await change('delete', { primaryKey: { id: LONG_ID } })
+      expect(results[0]?.error ?? error).toMatch(/closed the connection/)
+      expect((await manager.disconnect('c1')).success).toBe(true)
     })
   })
 })

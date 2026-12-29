@@ -533,8 +533,8 @@ class MySQLManager extends BaseDatabaseManager {
     operations: BulkOperation[]
   ): Promise<BulkOperationResult> {
     const connection = this.connections.get(connectionId)
-    if (!connection || !connection.isConnected) {
-      return { success: false, results: [], error: 'Not connected to MySQL database' }
+    if (!connection?.isConnected) {
+      return { success: false, results: [], error: LOST_CONNECTION }
     }
     if (this.isReadOnly(connectionId)) {
       return {
@@ -612,7 +612,8 @@ class MySQLManager extends BaseDatabaseManager {
         keyParams.push(param)
         if (!LONG_INTEGER.test(String(param))) return `${column} = ?`
         keyParams.push(param)
-        return `${column} = ? AND CAST(${column} AS CHAR) = ?`
+        // ZEROFILL columns print leading zeros
+        return `${column} = ? AND TRIM(LEADING '0' FROM CAST(${column} AS CHAR)) = TRIM(LEADING '0' FROM ?)`
       })
       .join(' AND ')
     const dataParams = Object.values(data).map((value) => this.toParam(value))

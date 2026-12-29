@@ -176,7 +176,7 @@ describe('executeBulkOperations', () => {
       { type: 'delete', table: 'users', primaryKey: { id } }
     ])
     expect(client.execute).toHaveBeenCalledWith(
-      'DELETE FROM `users` WHERE `id` = ? AND CAST(`id` AS CHAR) = ?',
+      "DELETE FROM `users` WHERE `id` = ? AND TRIM(LEADING '0' FROM CAST(`id` AS CHAR)) = TRIM(LEADING '0' FROM ?)",
       [id, id]
     )
   })
