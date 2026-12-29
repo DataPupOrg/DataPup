@@ -1,4 +1,4 @@
-export type AIProvider = 'openai' | 'claude' | 'gemini' | 'openrouter' | 'trustedrouter'
+export type AIProvider = 'openai' | 'claude' | 'gemini' | 'openrouter' | 'trustedrouter' | 'martllm'
 
 export type AIProviderCatalog = {
   id: AIProvider
@@ -126,6 +126,34 @@ export const aiProviderCatalog: AIProviderCatalog[] = [
         id: 'google/gemini-3.8-flash',
         label: 'Google: Gemini 3.8 Flash',
         contextLength: 1048576
+      }
+    ]
+  },
+  {
+    id: 'martllm',
+    label: 'MartLLM',
+    modelsUrl: 'https://api.martllm.com/v1/models',
+    models: [
+      {
+        id: 'deepseek/deepseek-v4-flash',
+        label: 'DeepSeek V4 Flash',
+        contextLength: 1000000,
+        default: true
+      },
+      {
+        id: 'google/gemini-3.8-flash',
+        label: 'Gemini 3.8 Flash',
+        contextLength: 1048576
+      },
+      {
+        id: 'qwen/qwen3.6-plus',
+        label: 'Qwen 3.6 Plus',
+        contextLength: 1000000
+      },
+      {
+        id: 'moonshotai/kimi-k3',
+        label: 'Kimi K3',
+        contextLength: 1000000
       }
     ]
   }

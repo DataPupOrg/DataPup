@@ -139,6 +139,18 @@ export class LangChainAgent {
             }
           } as any
         })
+      case 'martllm':
+        return new ChatOpenAI({
+          apiKey,
+          model,
+          maxRetries: MAX_RETRIES,
+          configuration: {
+            baseURL: 'https://api.martllm.com/v1',
+            defaultHeaders: {
+              'X-Title': 'DataPup'
+            }
+          } as any
+        })
       case 'claude':
         return new ChatAnthropic({
           apiKey,

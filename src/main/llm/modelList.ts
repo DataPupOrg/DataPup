@@ -9,7 +9,7 @@ const TIMEOUT_MS = 20_000
 /** Lists that were read, or are being read, by provider. */
 const lists = new Map<AIProvider, Promise<AIModelDescriptor[]>>()
 
-/** The models that can call tools, which the assistant needs, sorted by name. */
+/** The models that can call tools, which the assistant needs, and are served now, by name. */
 export function parseModels(body: unknown): AIModelDescriptor[] {
   const data = (body as { data?: unknown } | null)?.data
   if (!Array.isArray(data)) throw new Error('The model list has an unknown format')
@@ -17,9 +17,10 @@ export function parseModels(body: unknown): AIModelDescriptor[] {
   return data
     .filter((model) => typeof model?.id === 'string' && model.id)
     .filter((model) => model.supported_parameters?.includes?.('tools'))
+    .filter((model) => model.available !== false)
     .map((model) => ({
       id: model.id,
-      label: model.name || model.id,
+      label: model.name || model.display_name || model.id,
       contextLength: model.context_length || undefined
     }))
     .sort((a, b) => a.label.localeCompare(b.label))
