@@ -1,0 +1,27 @@
+/* Sits below the scrolling list, so a long list cannot push it out of view. */
+.update-card {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: calc(100% - 48px);
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 16px 24px;
+  border: 1px solid var(--accent-6);
+  border-radius: var(--radius-5);
+  background: var(--accent-2);
+}
+
+.update-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.version-menu {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px 16px;
+}

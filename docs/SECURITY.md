@@ -27,6 +27,12 @@ Hosts, ports, database names and usernames are not encrypted. The files are in t
 - The window only shows the app. Web links open in the default browser and other link types are ignored.
 - A content security policy blocks remote scripts and images. The SQL editor is bundled with the app.
 
+## Update check
+
+DataPup asks GitHub for its latest release when it opens, and once a day while it stays open. The request names the app but not your version, your databases or you. GitHub sees your IP address, as with any website. To turn this off, choose the version number on the start screen and untick "Check automatically".
+
+DataPup does not download or install anything by itself. The Download button opens the installer in your browser.
+
 ## AI assistant
 
 - The AI provider sees table and column names. It only gets rows when row sharing is on, which is off by default: sample rows it asks for, and the first 20 rows of a query you run from the chat.

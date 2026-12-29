@@ -5,6 +5,7 @@ import { ActiveConnectionLayout } from '../ActiveConnectionLayout'
 import { DatabaseConnection } from '../DatabaseConnection/DatabaseConnection'
 import { StartScreen, type ConnectionAttempt } from '../StartScreen'
 import { ThemeSwitcher } from '../ThemeSwitcher'
+import { UpdateCard, VersionMenu } from '../UpdateNotice'
 import { Logo } from '../ui'
 import './MainPanel.css'
 
@@ -91,6 +92,12 @@ export function MainPanel({
         <ThemeSwitcher />
       </Flex>
       <main className="main-panel-start">{renderContent()}</main>
+      {!form && (
+        <>
+          <UpdateCard />
+          <VersionMenu />
+        </>
+      )}
     </Box>
   )
 }

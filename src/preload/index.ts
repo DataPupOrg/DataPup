@@ -78,6 +78,10 @@ const api = {
     set: (key: string, value: string) => ipcRenderer.invoke('secureStorage:set', key, value),
     delete: (key: string) => ipcRenderer.invoke('secureStorage:delete', key)
   },
+  updates: {
+    getVersion: () => ipcRenderer.invoke('updates:getVersion'),
+    find: () => ipcRenderer.invoke('updates:find')
+  },
   queryHistory: {
     get: (filter?: any) => ipcRenderer.invoke('query-history:get', filter),
     clear: (connectionId?: string) => ipcRenderer.invoke('query-history:clear', connectionId),
