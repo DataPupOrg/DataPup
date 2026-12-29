@@ -18,7 +18,9 @@ import {
   TablesResult,
   TableColumnsResult,
   TableSchemaResult,
-  OverviewQueries
+  OverviewQueries,
+  OnRows,
+  BATCH_SIZE
 } from './interface'
 
 interface PostgreSQLConfig {
@@ -514,11 +516,72 @@ class PostgreSQLManager extends BaseDatabaseManager {
     options: TableQueryOptions,
     sessionId?: string
   ): Promise<QueryResult> {
-    const { table, filters, orderBy, limit, offset, skipTotal } = options
+    const { limit, offset, skipTotal } = options
 
-    const qualifiedTable = this.qualifyTable(table)
+    const result = await this.query(
+      connectionId,
+      this.tableSelect(connectionId, options),
+      sessionId
+    )
 
-    let fromClause = `FROM ${qualifiedTable}`
+    // If successful and we have pagination, get the total count
+    if (result.success && !skipTotal && (limit || offset)) {
+      try {
+        const countResult = await this.query(
+          connectionId,
+          `SELECT COUNT(*) as total ${this.tableSource(options)}`
+        )
+
+        if (countResult.success && countResult.data && countResult.data[0]) {
+          result.totalRows = Number(countResult.data[0].total)
+          result.hasMore = (offset || 0) + (result.data?.length || 0) < result.totalRows
+        }
+      } catch (error) {
+        // If count fails, continue without it
+        console.warn('Failed to get total count:', error)
+      }
+    }
+
+    return result
+  }
+
+  protected async streamRows(
+    connectionId: string,
+    sql: string,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void> {
+    const connection = this.connections.get(connectionId)
+    if (!connection?.isConnected) throw new Error(LOST_CONNECTION)
+    const client = connection.client
+
+    await connection.queue.run(async () => {
+      // A cursor only lives inside a transaction. When the user has one open, the
+      // savepoint keeps their changes if the export fails or is stopped.
+      const isIdle = client.getTransactionStatus() === 'I'
+      await client.query(isIdle ? 'BEGIN TRANSACTION READ ONLY' : 'SAVEPOINT datapup_export')
+      try {
+        await client.query({
+          text: `DECLARE datapup_export NO SCROLL CURSOR FOR ${sql}`,
+          queryMode: 'extended'
+        })
+        let rows: any[]
+        do {
+          rows = (await client.query(`FETCH ${BATCH_SIZE} FROM datapup_export`)).rows
+          await onRows(rows)
+        } while (rows.length === BATCH_SIZE)
+      } finally {
+        // The error that ended the export matters more than one from cleaning up
+        const undo = isIdle
+          ? 'ROLLBACK'
+          : 'ROLLBACK TO SAVEPOINT datapup_export; RELEASE SAVEPOINT datapup_export'
+        await client.query(undo).catch(() => {})
+      }
+    }, queryId)
+  }
+
+  private tableSource({ table, filters }: TableQueryOptions): string {
+    let fromClause = `FROM ${this.qualifyTable(table)}`
     if (filters && filters.length > 0) {
       const whereClauses = filters.map((filter) => this.buildWhereClause(filter)).filter(Boolean)
       if (whereClauses.length > 0) {
@@ -526,7 +589,12 @@ class PostgreSQLManager extends BaseDatabaseManager {
       }
     }
 
-    let sql = `SELECT * ${fromClause}`
+    return fromClause
+  }
+
+  protected tableSelect(_connectionId: string, options: TableQueryOptions): string {
+    const { orderBy, limit, offset } = options
+    let sql = `SELECT * ${this.tableSource(options)}`
 
     // Add ORDER BY clause
     if (orderBy && orderBy.length > 0) {
@@ -544,25 +612,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
       sql += ` OFFSET ${offset}`
     }
 
-    // Execute the main query
-    const result = await this.query(connectionId, sql, sessionId)
-
-    // If successful and we have pagination, get the total count
-    if (result.success && !skipTotal && (limit || offset)) {
-      try {
-        const countResult = await this.query(connectionId, `SELECT COUNT(*) as total ${fromClause}`)
-
-        if (countResult.success && countResult.data && countResult.data[0]) {
-          result.totalRows = Number(countResult.data[0].total)
-          result.hasMore = (offset || 0) + (result.data?.length || 0) < result.totalRows
-        }
-      } catch (error) {
-        // If count fails, continue without it
-        console.warn('Failed to get total count:', error)
-      }
-    }
-
-    return result
+    return sql
   }
 
   protected buildWhereClause(filter: TableFilter): string {

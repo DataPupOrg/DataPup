@@ -16,12 +16,12 @@ import { SqlEditor } from './SqlEditor'
 import { CancelledQuery, SlowQuery } from './QueryStates'
 import { Ball } from '../Biscuit'
 import { EmptyState } from '../EmptyState'
+import { ExportMenu } from '../ExportMenu'
 import { useIsSlow } from '../../hooks/useIsSlow'
-import { ExclamationTriangleIcon, CodeIcon, PlayIcon } from '@radix-ui/react-icons'
+import { ExclamationTriangleIcon, CodeIcon, DownloadIcon, PlayIcon } from '@radix-ui/react-icons'
 
-import { cellText } from '../../utils/cellValue'
+import { cellText } from '../../../shared/cellText'
 import { formatSql } from '../../utils/formatSql'
-import { exportToCSV, exportToJSON } from '../../utils/exportData'
 import { Tab, QueryTab, TableTab, QueryExecutionResult } from '../../types/tabs'
 import {
   isSelectQuery,
@@ -240,7 +240,11 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
           result = {
             ...queryResult,
             executionTime,
-            rowCount: queryResult.data?.length || 0
+            rowCount: queryResult.data?.length || 0,
+            unlimitedSql:
+              finalQuery !== queryToExecute.trim() && queryResult.data?.length === DEFAULT_LIMIT
+                ? queryToExecute.trim()
+                : undefined
           }
         } catch (error) {
           result = {
@@ -573,24 +577,27 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                     </Flex>
 
                     {!isSlow && activeResult?.success && Boolean(activeResult.data?.length) && (
-                      <Flex gap="1">
-                        <Button
-                          size="1"
-                          variant="ghost"
-                          onClick={() => exportToCSV(activeResult.data || [], 'query-results.csv')}
-                        >
-                          CSV
+                      <ExportMenu
+                        connectionId={connectionId}
+                        visible={{
+                          label: 'These rows',
+                          rows: activeResult.data!,
+                          fileName: 'query-results'
+                        }}
+                        all={
+                          activeResult.unlimitedSql
+                            ? {
+                                source: { sql: activeResult.unlimitedSql },
+                                fileName: 'query-results'
+                              }
+                            : undefined
+                        }
+                      >
+                        <Button size="1" variant="ghost">
+                          <DownloadIcon />
+                          Export
                         </Button>
-                        <Button
-                          size="1"
-                          variant="ghost"
-                          onClick={() =>
-                            exportToJSON(activeResult.data || [], 'query-results.json')
-                          }
-                        >
-                          JSON
-                        </Button>
-                      </Flex>
+                      </ExportMenu>
                     )}
                   </Flex>
 

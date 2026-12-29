@@ -6,7 +6,7 @@ import Database from 'better-sqlite3'
 import { DuckDBInstance } from '@duckdb/node-api'
 import { DuckDBManager } from './duckdb'
 import { IN_MEMORY_PATH } from './file'
-import { DatabaseManagerInterface, QueryType, TableFilter } from './interface'
+import { DatabaseManagerInterface, OnRows, QueryType, TableFilter } from './interface'
 import { SQLiteManager } from './sqlite'
 
 // npm install builds better-sqlite3 for Electron, so plain Node may be unable to load it.
@@ -117,6 +117,60 @@ describe.each([
       expect(await rows('SELECT big FROM "user list" WHERE id = 1')).toEqual([
         { big: '9007199254740993' }
       ])
+    })
+
+    describe('exports', () => {
+      const read = async (source: (onRows: OnRows) => Promise<void>) => {
+        const all: Record<string, any>[] = []
+        await source(async (batch) => void all.push(...batch))
+        return all
+      }
+
+      it('reads every matching row in order, with the values of the table view', async () => {
+        const values = Array.from({ length: 2500 }, (_, i) => `(${i + 10}, 'treat', ${i})`)
+        await rows(`INSERT INTO "user list" (id, name, big) VALUES ${values.join(', ')}`)
+        const options = {
+          table: 'user list',
+          filters: [{ column: 'id', operator: '!=', value: '2' } as TableFilter],
+          orderBy: [{ column: 'id', direction: 'desc' as const }]
+        }
+        const all = await read((onRows) => manager.streamTable(ID, options, onRows, 'e1'))
+        expect(all).toHaveLength(2502)
+        expect(all.at(-1)).toMatchObject({ id: 1, big: '9007199254740993' })
+        const page = await manager.queryTable(ID, { ...options, limit: 3 })
+        expect(all.slice(0, 3)).toEqual(page.data)
+      })
+
+      it('makes other queries wait instead of losing rows', async () => {
+        await rows(`INSERT INTO "user list" (id)
+          WITH RECURSIVE n(i) AS (SELECT 10 UNION ALL SELECT i + 1 FROM n WHERE i < 6000) SELECT i FROM n`)
+        let other: Promise<unknown> | undefined
+        let count = 0
+        await manager.streamQuery(
+          ID,
+          'SELECT * FROM "user list"',
+          async (batch) => {
+            other ??= rows('DELETE FROM "user list"')
+            await new Promise((resolve) => setTimeout(resolve, 1))
+            count += batch.length
+          },
+          'e1'
+        )
+        expect(count).toBe(5994)
+        await other
+        expect(await rows('SELECT * FROM "user list"')).toEqual([])
+      })
+
+      it('can be used again after an export that failed', async () => {
+        const fail = () => Promise.reject(new Error('Disk full'))
+        const sql = 'SELECT * FROM "user list"'
+        await expect(manager.streamQuery(ID, sql, fail, 'e1')).rejects.toThrow('Disk full')
+        const missing = manager.streamQuery(ID, 'SELECT * FROM missing', async () => {}, 'e2')
+        await expect(missing).rejects.toThrow(/missing/)
+        const write = manager.streamQuery(ID, 'DELETE FROM "user list"', async () => {}, 'e3')
+        await expect(write).rejects.toThrow(/not allowed/)
+        expect(await rows(sql)).toHaveLength(3)
+      })
     })
 
     it('lists databases, tables and columns', async () => {

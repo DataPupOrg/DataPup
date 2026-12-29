@@ -32,7 +32,7 @@ The quickest thing to try is a local file: choose **New connection**, pick SQLit
 - **Ask in plain words.** Biscuit shows what it looked up and writes a query. If the query fails, it offers a fix.
 - **Write SQL.** Tabs, and autocomplete that knows your tables and columns.
 - **Browse and edit.** Filter, sort and page through tables, and change rows in place.
-- **Keep your work.** Query history, saved queries, and export to CSV, JSON or SQL.
+- **Keep your work.** Query history, saved queries, and export to CSV or JSON, with no row limit.
 - **Stay safe.** Read-only connections refuse writes.
 - **Make it yours.** Eight themes, and a switch that turns Biscuit into a plain assistant.
 

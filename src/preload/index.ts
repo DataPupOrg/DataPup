@@ -63,8 +63,12 @@ const api = {
     explainResult: (request: any) => ipcRenderer.invoke('ai:explainResult', request),
     cancel: (requestId: string) => ipcRenderer.invoke('ai:cancel', requestId)
   },
+  exports: {
+    start: (request: any) => ipcRenderer.invoke('export:start', request),
+    cancel: (id: string) => ipcRenderer.invoke('export:cancel', id)
+  },
   on: (channel: string, callback: (event: any, ...args: any[]) => void) => {
-    const validChannels = ['ai:event']
+    const validChannels = ['ai:event', 'export:progress']
     if (validChannels.includes(channel)) {
       const listener = (_event: any, ...args: any[]) => callback(_event, ...args)
       ipcRenderer.on(channel, listener)

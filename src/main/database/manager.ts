@@ -11,6 +11,7 @@ import {
   BulkOperation,
   BulkOperationResult,
   TableQueryOptions,
+  OnRows,
   DatabasesResult,
   TablesResult,
   TableColumnsResult,
@@ -45,6 +46,12 @@ class DatabaseManager {
 
   private getActiveManager(connectionId: string): DatabaseManagerInterface | null {
     return this.activeConnection?.id === connectionId ? this.activeConnection.manager : null
+  }
+
+  private requireManager(connectionId: string): DatabaseManagerInterface {
+    const manager = this.getActiveManager(connectionId)
+    if (!manager) throw new Error('Connection not found')
+    return manager
   }
 
   // Runs an operation on the active connection and turns a missing connection
@@ -167,6 +174,24 @@ class DatabaseManager {
     )
   }
 
+  async streamTable(
+    connectionId: string,
+    options: TableQueryOptions,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void> {
+    await this.requireManager(connectionId).streamTable(connectionId, options, onRows, queryId)
+  }
+
+  async streamQuery(
+    connectionId: string,
+    sql: string,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void> {
+    await this.requireManager(connectionId).streamQuery(connectionId, sql, onRows, queryId)
+  }
+
   async getDatabases(connectionId: string): Promise<DatabasesResult> {
     return this.run(connectionId, 'Failed to get databases', (manager) =>
       manager.getDatabases(connectionId)
@@ -280,9 +305,7 @@ class DatabaseManager {
   }
 
   async beginTransaction(connectionId: string): Promise<TransactionHandle> {
-    const manager = this.getActiveManager(connectionId)
-    if (!manager) throw new Error('Connection not found')
-    return manager.beginTransaction(connectionId)
+    return this.requireManager(connectionId).beginTransaction(connectionId)
   }
 
   async executeBulkOperations(

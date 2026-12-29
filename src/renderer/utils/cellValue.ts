@@ -2,16 +2,6 @@
 const SAFE_NUMBER = /^-?(?!(?:\D*\d){16})\d+(\.\d+)?$/
 const HEX_BYTES = /^0x(?:[0-9a-f]{2})*$/i
 
-/** The text a value has in a results table and in the box that edits it. */
-export function cellText(value: unknown): string {
-  if (value === null || value === undefined) return ''
-  if (value instanceof Date) return value.toISOString()
-  if (value instanceof Uint8Array) {
-    return `0x${Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('')}`
-  }
-  return typeof value === 'object' ? JSON.stringify(value) : String(value)
-}
-
 /**
  * The value to save for typed text. Text only becomes a number or a boolean when
  * it replaces one. Otherwise the database converts it to the type of the column,

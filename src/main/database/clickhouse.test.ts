@@ -56,6 +56,25 @@ describe('query', () => {
   })
 })
 
+describe('streamQuery', () => {
+  const batch = (...names: string[]) => names.map((name) => ({ json: () => ({ name }) }))
+
+  it('passes on every batch', async () => {
+    client.query.mockResolvedValueOnce({ stream: () => [batch('bone', 'ball'), batch('stick')] })
+    const names: string[] = []
+    const onRows = async (rows: any[]) => void names.push(...rows.map((row) => row.name))
+    await manager.streamQuery('c1', 'SELECT name FROM treats', onRows, 'e1')
+    expect(names).toEqual(['bone', 'ball', 'stick'])
+  })
+
+  it('aborts the request when a batch cannot be saved', async () => {
+    client.query.mockResolvedValueOnce({ stream: () => [batch('bone')] })
+    const fail = () => Promise.reject(new Error('Disk full'))
+    await expect(manager.streamQuery('c1', 'SELECT 1', fail, 'e1')).rejects.toThrow('Disk full')
+    expect(client.query.mock.lastCall?.[0].abort_signal.aborted).toBe(true)
+  })
+})
+
 describe('read-only connections', () => {
   it('asks the server to block writes', async () => {
     await manager.connect({ ...config, readonly: true }, 'ro')
