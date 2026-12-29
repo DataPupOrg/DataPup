@@ -62,6 +62,19 @@ describe('listModels', () => {
     expect(await listModels('trustedrouter')).toHaveLength(1)
   })
 
+  it('reads MartLLM display names and leaves out models it cannot serve now', async () => {
+    answer([
+      { id: 'm/two', display_name: 'Two', context_length: 1000, supported_parameters: ['tools'] },
+      { id: 'm/off', display_name: 'Off', available: false, supported_parameters: ['tools'] },
+      { id: 'm/one', display_name: 'One', available: true, supported_parameters: ['tools'] }
+    ])
+    expect(await listModels('martllm')).toEqual([
+      { id: 'm/one', label: 'One', contextLength: undefined },
+      { id: 'm/two', label: 'Two', contextLength: 1000 }
+    ])
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.martllm.com/v1/models')
+  })
+
   it('has no list for a provider with fixed models', async () => {
     await expect(listModels('openrouter')).rejects.toThrow('openrouter has no model list')
     expect(fetchMock).not.toHaveBeenCalled()

@@ -178,6 +178,27 @@ describe('TrustedRouter', () => {
   })
 })
 
+describe('MartLLM', () => {
+  it('gets its own key and any model of its list', async () => {
+    replies = ['Hi.']
+    agent = new LangChainAgent(
+      database as unknown as DatabaseManager,
+      { get: (name: string) => `saved ${name}` } as unknown as SecureStorage
+    )
+    await ask({ provider: 'martllm', model: 'some/new-model' })
+    expect(model.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        apiKey: 'saved ai-api-key-martllm',
+        model: 'some/new-model',
+        configuration: {
+          baseURL: 'https://api.martllm.com/v1',
+          defaultHeaders: { 'X-Title': 'DataPup' }
+        }
+      })
+    )
+  })
+})
+
 describe('tool calls', () => {
   it('reports a tool or an argument that does not exist to the model', async () => {
     replies = [toolCall('dropTable'), toolCall('getTableSchema'), 'Sorry.']
