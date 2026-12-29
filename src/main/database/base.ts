@@ -27,6 +27,20 @@ export function filledIn(row: Record<string, any>): [string, any][] {
   return Object.entries(row).filter(([, value]) => value !== '' && value !== undefined)
 }
 
+const NUMBERS_AND_STRINGS = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
+
+/** Stays text when a JavaScript number would round one of its numbers, so an edit can't save that. */
+export function parseJson(text: string | null): any {
+  if (text === null) return null
+  const isRounded = (text.match(NUMBERS_AND_STRINGS) ?? []).some(
+    (token) =>
+      !token.startsWith('"') &&
+      token.replace(/\D/g, '').length > 15 &&
+      String(Number(token)) !== token
+  )
+  return isRounded ? text : JSON.parse(text)
+}
+
 export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
   protected connections: Map<string, any> = new Map()
   protected readonlyConnections: Set<string> = new Set()

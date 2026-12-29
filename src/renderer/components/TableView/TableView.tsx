@@ -652,9 +652,13 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       const isEdited = editedCells.has(key)
       const displayValue = isEdited ? editedCells.get(key) : value
 
-      const isJson = typeof displayValue === 'object' && displayValue !== null
+      const isObject = typeof displayValue === 'object' && displayValue !== null
       // An edited value is text, so the original decides whether the cell holds JSON
-      const opensViewer = typeof value === 'object' && value !== null && !Array.isArray(value)
+      const opensViewer =
+        typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value) &&
+        !(value instanceof Uint8Array)
 
       if (isEditing) {
         return (
@@ -678,7 +682,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
 
       // Display mode for both read-only and normal view
       const renderContent = () => {
-        if (isJson || opensViewer) {
+        if (isObject || opensViewer) {
           const jsonString = cellText(displayValue)
           return (
             <Text size="1" color="gray" style={{ fontFamily: 'var(--code-font-family)' }}>

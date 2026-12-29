@@ -1,4 +1,4 @@
-import { BaseDatabaseManager, filledIn } from './base'
+import { BaseDatabaseManager, filledIn, parseJson } from './base'
 import { errorMessage } from './errors'
 import { QueryQueue } from './queryQueue'
 import {
@@ -77,6 +77,11 @@ class MySQLManager extends BaseDatabaseManager {
         supportBigNumbers: true,
         // Dates arrive as the server wrote them, without a time zone shift
         dateStrings: true,
+        // MariaDB marks JSON columns in the format, MySQL in the type
+        typeCast: (field: any, next: () => any) =>
+          field.type === 'JSON' || field.extendedFormat === 'json'
+            ? parseJson(field.string('utf8'))
+            : next(),
         // MySQL 8 logins without TLS need the server's public key. Someone on the network
         // could swap that key, so it is only trusted from this computer.
         allowPublicKeyRetrieval: LOCAL_HOSTS.has(config.host.toLowerCase())
@@ -637,8 +642,8 @@ class MySQLManager extends BaseDatabaseManager {
   // mysql2 rejects undefined and does not serialize objects for JSON columns
   private toParam(value: any): any {
     if (value === undefined) return null
-    const isPlainValue =
-      value === null || typeof value !== 'object' || value instanceof Date || Buffer.isBuffer(value)
+    if (value instanceof Uint8Array) return Buffer.from(value)
+    const isPlainValue = value === null || typeof value !== 'object' || value instanceof Date
     return isPlainValue ? value : JSON.stringify(value)
   }
 

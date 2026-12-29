@@ -1,4 +1,4 @@
-import { BaseDatabaseManager, filledIn } from './base'
+import { BaseDatabaseManager, filledIn, parseJson } from './base'
 import { errorMessage } from './errors'
 import { QueryQueue } from './queryQueue'
 import {
@@ -46,6 +46,8 @@ interface PostgreSQLConnection {
 // precision or shift with the time zone, so they are kept as the server wrote them.
 const TEXT_TYPES = new Set([1082, 1114, 1184, 1186, 600, 718])
 
+const JSON_TYPES = new Set([114, 3802])
+
 const LOST_CONNECTION =
   'The server closed the connection. Disconnect, then open the connection again.'
 
@@ -76,8 +78,10 @@ class PostgreSQLManager extends BaseDatabaseManager {
         connectionTimeoutMillis: config.timeout || 30000,
         query_timeout: 300000, // 5 minutes query timeout
         types: {
-          getTypeParser: (oid: number, format?: any): any =>
-            TEXT_TYPES.has(oid) ? String : types.getTypeParser(oid, format)
+          getTypeParser: (oid: number, format?: any): any => {
+            if (TEXT_TYPES.has(oid)) return String
+            return JSON_TYPES.has(oid) ? parseJson : types.getTypeParser(oid, format)
+          }
         }
       }
 
@@ -212,6 +216,9 @@ class PostgreSQLManager extends BaseDatabaseManager {
     }
     if (value instanceof Date) {
       return `'${value.toISOString()}'`
+    }
+    if (value instanceof Uint8Array) {
+      return `'\\x${Buffer.from(value).toString('hex')}'`
     }
     if (typeof value === 'object') {
       return this.quoteString(JSON.stringify(value))
