@@ -41,6 +41,14 @@ export function isSelectQuery(query: string): boolean {
   return trimmed.startsWith('SELECT') || trimmed.startsWith('WITH')
 }
 
+/**
+ * Whether a query that starts like a SELECT also writes or locks rows, such as
+ * WITH ... INSERT or SELECT ... INTO. A limit would change what it does.
+ */
+export function hasSideEffects(query: string): boolean {
+  return /\b(INSERT|UPDATE|DELETE|MERGE|INTO)\b/i.test(maskCommentsAndStrings(query))
+}
+
 export function hasLimitClause(query: string): boolean {
   return /\bLIMIT\s+\d+/i.test(maskCommentsAndStrings(query))
 }
@@ -50,7 +58,7 @@ export function hasLimitClause(query: string): boolean {
  * Trailing comments and the trailing semicolon are dropped.
  */
 export function addLimitToQuery(query: string, limit: number): string {
-  if (!isSelectQuery(query) || hasLimitClause(query)) {
+  if (!isSelectQuery(query) || hasLimitClause(query) || hasSideEffects(query)) {
     return query
   }
 
@@ -67,6 +75,8 @@ export function addLimitToQuery(query: string, limit: number): string {
  * Heuristic estimate of whether a query might return a large result set.
  */
 export function mightReturnLargeResultSet(query: string): boolean {
+  if (hasSideEffects(query)) return false
+
   const masked = maskCommentsAndStrings(query)
 
   if (masked.toUpperCase().includes('SELECT *') && !hasLimitClause(query)) {

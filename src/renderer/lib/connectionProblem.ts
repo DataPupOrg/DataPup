@@ -44,6 +44,12 @@ export function describeConnectionProblem(message: string, target: Target): Conn
 
   const address = `${target.host}:${target.port}`
 
+  if (/RSA public key/.test(message)) {
+    return {
+      title: 'This server needs a secure connection',
+      detail: 'Turn on "Use secure connection (SSL/TLS)", then try again.'
+    }
+  }
   if (/ENOTFOUND|EAI_AGAIN/.test(message)) {
     return {
       title: `I can't find ${target.host}`,

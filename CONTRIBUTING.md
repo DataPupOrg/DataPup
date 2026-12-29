@@ -53,6 +53,7 @@ Enhancement suggestions are tracked as GitHub issues. When creating an enhanceme
    - Write meaningful commit messages
    - Follow the existing code style
    - Add tests for new features, in a `*.test.ts` file next to the source
+   - Tests in `servers.test.ts` need real PostgreSQL, MySQL and MariaDB servers. CI starts them. The top of the file explains how to run them locally
    - Update documentation as needed
 
 3. **Test your changes:**

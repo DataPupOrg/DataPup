@@ -19,6 +19,8 @@ import { EmptyState } from '../EmptyState'
 import { useIsSlow } from '../../hooks/useIsSlow'
 import { ExclamationTriangleIcon, CodeIcon, PlayIcon } from '@radix-ui/react-icons'
 
+import { cellText } from '../../utils/cellValue'
+import { formatSql } from '../../utils/formatSql'
 import { exportToCSV, exportToJSON } from '../../utils/exportData'
 import { Tab, QueryTab, TableTab, QueryExecutionResult } from '../../types/tabs'
 import {
@@ -64,6 +66,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
     const executeQueryRef = useRef<() => void>(() => {})
     const saveQueryRef = useRef<() => void>(() => {})
     const newTabRef = useRef<() => void>(() => {})
+    const [formatProblem, setFormatProblem] = useState(false)
     const [showLimitWarning, setShowLimitWarning] = useState(false)
     const [queryLimitOverride, setQueryLimitOverride] = useState(false)
 
@@ -155,6 +158,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
 
     const handleSelectTab = useCallback((tabId: string) => {
       setActiveTabId(tabId)
+      setFormatProblem(false)
       setShowLimitWarning(false)
       setQueryLimitOverride(false)
     }, [])
@@ -350,9 +354,18 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
       [tabs, handleUpdateTabContent, handleSelectTab, executeInTab]
     )
 
-    const formatQuery = () => {
-      if (editorRef.current) {
-        editorRef.current.getAction('editor.action.formatDocument').run()
+    const formatQuery = async () => {
+      const { info } = await window.api.database.getConnectionInfo(connectionId)
+      const editor = editorRef.current
+      if (!editor?.getValue().trim()) return
+      try {
+        const text = formatSql(editor.getValue(), info?.type)
+        editor.pushUndoStop()
+        editor.executeEdits('format', [{ range: editor.getModel().getFullModelRange(), text }])
+        editor.pushUndoStop()
+        setFormatProblem(false)
+      } catch {
+        setFormatProblem(true)
       }
     }
 
@@ -431,7 +444,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                   <Table.Cell key={column}>
                     <Text size="1">
                       {row[column] !== null && row[column] !== undefined ? (
-                        String(row[column])
+                        cellText(row[column])
                       ) : (
                         <Text size="1" color="gray">
                           null
@@ -477,6 +490,11 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                       )}
                     </Flex>
                     <Flex gap="2" align="center">
+                      {formatProblem && (
+                        <Text size="1" color="gray" role="status">
+                          I can&apos;t format this SQL
+                        </Text>
+                      )}
                       <Button size="1" variant="soft" onClick={formatQuery}>
                         <CodeIcon />
                         Format
@@ -514,6 +532,7 @@ export const QueryWorkspace = forwardRef<any, QueryWorkspaceProps>(
                           query: value || '',
                           isDirty: true
                         })
+                        setFormatProblem(false)
                         // Reset limit override when query changes
                         setQueryLimitOverride(false)
                         setShowLimitWarning(false)

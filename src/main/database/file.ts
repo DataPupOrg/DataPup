@@ -1,5 +1,5 @@
 import { existsSync } from 'fs'
-import { BaseDatabaseManager } from './base'
+import { BaseDatabaseManager, filledIn } from './base'
 import { errorMessage } from './errors'
 import {
   ConnectionResult,
@@ -176,8 +176,7 @@ export abstract class FileDatabaseManager<Client> extends BaseDatabaseManager {
     data: Record<string, any>,
     database?: string
   ): Promise<InsertResult> {
-    // The table view sends '' for cells left blank. Omitting them applies column defaults.
-    const entries = Object.entries(data).filter(([, value]) => value !== '' && value !== undefined)
+    const entries = filledIn(data)
     const target = this.qualifyTable(connectionId, table, database)
     if (entries.length === 0) {
       return this.query(connectionId, `INSERT INTO ${target} DEFAULT VALUES`)

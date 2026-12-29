@@ -69,3 +69,19 @@ test('mightReturnLargeResultSet flags unbounded selects', () => {
   expect(mightReturnLargeResultSet("SELECT id FROM t WHERE a = 'max'")).toBe(true)
   expect(mightReturnLargeResultSet('INSERT INTO t VALUES (1)')).toBe(false)
 })
+
+test.each([
+  'WITH s AS (SELECT * FROM t) INSERT INTO copy SELECT * FROM s',
+  'WITH s AS (SELECT * FROM t) UPDATE t SET a = 1 FROM s',
+  'WITH s AS (SELECT * FROM t) DELETE FROM t USING s',
+  'SELECT * INTO copy FROM t',
+  'SELECT * FROM t FOR UPDATE'
+])('never limits %s', (query) => {
+  expect(mightReturnLargeResultSet(query)).toBe(false)
+  expect(addLimitToQuery(query, 100)).toBe(query)
+})
+
+test('still limits selects that only mention writes in names or strings', () => {
+  expect(mightReturnLargeResultSet("SELECT updated_at FROM t WHERE a = 'delete'")).toBe(true)
+  expect(mightReturnLargeResultSet('SELECT "insert" FROM t')).toBe(true)
+})

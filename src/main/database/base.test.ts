@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { BaseDatabaseManager } from './base'
+import { BaseDatabaseManager, parseJson } from './base'
 import { DatabaseCapabilities, QueryResult, QueryType, TableFilter } from './interface'
 
 class FakeManager extends BaseDatabaseManager {
@@ -186,4 +186,20 @@ describe('executeBulkOperations', () => {
     expect(result.warning).toBeDefined()
     expect(manager.queries).not.toContain('COMMIT')
   })
+})
+
+describe('parseJson', () => {
+  it.each(['12345678901234567890', '{"a": [0.12345678901234567891]}'])(
+    'keeps %s as text',
+    (text) => {
+      expect(parseJson(text)).toBe(text)
+    }
+  )
+
+  it.each(['{"id": "12345678901234567890"}', '[0.12345678901234568, -1.5e3]', '"a \\" 1"', 'null'])(
+    'reads %s',
+    (text) => {
+      expect(parseJson(text)).toEqual(JSON.parse(text))
+    }
+  )
 })

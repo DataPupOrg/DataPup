@@ -287,6 +287,11 @@
   margin: 0;
 }
 
+/* A long model name is cut off instead of running over the buttons */
+.chat-composer .chat-model {
+  flex-shrink: 1;
+}
+
 .chat-composer-gap {
   flex: 1;
 }
