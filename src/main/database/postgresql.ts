@@ -556,9 +556,10 @@ class PostgreSQLManager extends BaseDatabaseManager {
     const client = connection.client
 
     await connection.queue.run(async () => {
-      // A cursor only lives inside a transaction, so join the one the user has open
+      // A cursor only lives inside a transaction. When the user has one open, the
+      // savepoint keeps their changes if the export fails or is stopped.
       const isIdle = client.getTransactionStatus() === 'I'
-      if (isIdle) await client.query('BEGIN TRANSACTION READ ONLY')
+      await client.query(isIdle ? 'BEGIN TRANSACTION READ ONLY' : 'SAVEPOINT datapup_export')
       try {
         await client.query({
           text: `DECLARE datapup_export NO SCROLL CURSOR FOR ${sql}`,
@@ -571,7 +572,10 @@ class PostgreSQLManager extends BaseDatabaseManager {
         } while (rows.length === BATCH_SIZE)
       } finally {
         // The error that ended the export matters more than one from cleaning up
-        await client.query(isIdle ? 'ROLLBACK' : 'CLOSE datapup_export').catch(() => {})
+        const undo = isIdle
+          ? 'ROLLBACK'
+          : 'ROLLBACK TO SAVEPOINT datapup_export; RELEASE SAVEPOINT datapup_export'
+        await client.query(undo).catch(() => {})
       }
     }, queryId)
   }

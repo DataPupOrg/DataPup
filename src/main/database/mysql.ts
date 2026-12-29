@@ -445,14 +445,23 @@ class MySQLManager extends BaseDatabaseManager {
 
     await connection.queue.run(async () => {
       // The promise client cannot stream, so this uses the client it wraps
-      const command = connection.client.connection.execute(sql)
-      const finished = new Promise<void>((resolve) => {
-        command.once('end', resolve)
-        command.on('error', () => resolve())
-      })
+      const core = connection.client.connection
+      const command = core.execute(sql)
+      const stream = command.stream({ highWaterMark: BATCH_SIZE })
+      let finish = () => {}
+      const finished = new Promise<void>((resolve) => (finish = resolve))
+      command.once('end', finish)
+      command.on('error', finish)
+      // A lost connection is reported to the client, but not to the command
+      const handleLost = () => {
+        stream.destroy(new Error(LOST_CONNECTION))
+        finish()
+      }
+      core.once('error', handleLost)
+      core.once('end', handleLost)
       try {
         let batch: Record<string, any>[] = []
-        for await (const row of command.stream({ highWaterMark: BATCH_SIZE })) {
+        for await (const row of stream) {
           batch.push(row)
           if (batch.length === BATCH_SIZE) {
             await onRows(batch)
@@ -466,6 +475,8 @@ class MySQLManager extends BaseDatabaseManager {
         throw error
       } finally {
         await finished
+        core.off('error', handleLost)
+        core.off('end', handleLost)
       }
     }, queryId)
   }

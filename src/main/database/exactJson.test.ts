@@ -15,4 +15,5 @@ it('keeps long numbers as text and short ones as numbers', () => {
 it('leaves long floats and text alone', () => {
   const row = { ratio: 0.30000000000000004, name: '9007199254740993', none: null }
   expect(parseExact(JSON.stringify(row))).toEqual(row)
+  expect(parseExact('{"max":1.7976931348623157e308}')).toEqual({ max: Number.MAX_VALUE })
 })

@@ -98,7 +98,9 @@ export function ExportMenu({ connectionId, children, visible, all }: ExportMenuP
                   ? `${state.rows.toLocaleString()} of ${plural(all.rowCount, 'row')} saved`
                   : `${plural(state.rows, 'row')} saved`}
               </AlertDialog.Description>
-              <Progress value={all?.rowCount ? (state.rows / all.rowCount) * 100 : undefined} />
+              <Progress
+                value={all?.rowCount ? Math.min(100, (state.rows / all.rowCount) * 100) : undefined}
+              />
               <Flex mt="4" justify="end">
                 <Button variant="soft" color="gray" onClick={stop} disabled={state.isStopping}>
                   {state.isStopping ? 'Stopping' : 'Stop'}
