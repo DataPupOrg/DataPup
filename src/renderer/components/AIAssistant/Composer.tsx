@@ -85,7 +85,13 @@ export function Composer() {
               </Select.Content>
             </Select.Root>
             <Select.Root size="1" value={model} onValueChange={chat.setModel}>
-              <Select.Trigger variant="ghost" color="gray" aria-label="Model" />
+              <Select.Trigger
+                className="chat-model"
+                variant="ghost"
+                color="gray"
+                aria-label="Model"
+                title={findProvider(provider)?.models.find((m) => m.id === model)?.label}
+              />
               <Select.Content position="popper" side="top" align="start">
                 {findProvider(provider)?.models.map((m) => (
                   <Select.Item key={m.id} value={m.id}>
