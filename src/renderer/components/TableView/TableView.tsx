@@ -80,7 +80,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
   const [saveProblem, setSaveProblem] = useState<{ title: string; detail: string } | null>(null)
   const [supportsTransactions, setSupportsTransactions] = useState(false)
-  const [isJsonViewerOpen, setIsJsonViewerOpen] = useState(false)
+  const [viewedCell, setViewedCell] = useState<{ rowIndex: number; column: string } | null>(null)
   const [jsonEditorError, setJsonEditorError] = useState<string | null>(null)
   const [jsonViewerInitialValue, setJsonViewerInitialValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -653,7 +653,8 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       const displayValue = isEdited ? editedCells.get(key) : value
 
       const isJson = typeof displayValue === 'object' && displayValue !== null
-      const opensViewer = isJson && !Array.isArray(displayValue)
+      // An edited value is text, so the original decides whether the cell holds JSON
+      const opensViewer = typeof value === 'object' && value !== null && !Array.isArray(value)
 
       if (isEditing) {
         return (
@@ -677,7 +678,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
 
       // Display mode for both read-only and normal view
       const renderContent = () => {
-        if (isJson) {
+        if (isJson || opensViewer) {
           const jsonString = cellText(displayValue)
           return (
             <Text size="1" color="gray" style={{ fontFamily: 'var(--code-font-family)' }}>
@@ -700,7 +701,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
           onDoubleClick={() => !isReadOnly && handleStartEdit(rowIndex, column)}
           onClick={() => {
             if (opensViewer) {
-              handleOpenJsonViewer(displayValue)
+              handleOpenJsonViewer(rowIndex, column, displayValue)
             }
           }}
           style={{
@@ -826,10 +827,26 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     )
   }
 
-  const handleOpenJsonViewer = (value: any) => {
-    setJsonViewerInitialValue(JSON.stringify(value, null, 2))
+  const handleOpenJsonViewer = (rowIndex: number, column: string, value: any) => {
+    setJsonViewerInitialValue(typeof value === 'string' ? value : JSON.stringify(value, null, 2))
     setJsonEditorError(null)
-    setIsJsonViewerOpen(true)
+    setViewedCell({ rowIndex, column })
+  }
+
+  // Like any other edit, the change is saved with Apply Changes
+  const handleUpdateJson = () => {
+    if (!jsonEditorRef.current || !viewedCell) return
+    const text = jsonEditorRef.current.getValue()
+    try {
+      JSON.parse(text)
+    } catch (error) {
+      setJsonEditorError(`Invalid JSON: ${error instanceof Error ? error.message : error}`)
+      return
+    }
+    if (text !== jsonViewerInitialValue) {
+      handleCellEdit(viewedCell.rowIndex, viewedCell.column, text)
+    }
+    setViewedCell(null)
   }
 
   return (
@@ -1185,7 +1202,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
         This can&apos;t be undone. Type the table name to confirm.
         {changeCount > deletedRows.size && ' Your other changes are saved at the same time.'}
       </ConfirmDialog>
-      <Dialog.Root open={isJsonViewerOpen} onOpenChange={setIsJsonViewerOpen}>
+      <Dialog.Root open={viewedCell !== null} onOpenChange={() => setViewedCell(null)}>
         <Dialog.Content style={{ maxWidth: 600 }}>
           <Dialog.Title>
             <Text size="1">JSON</Text>
@@ -1224,31 +1241,16 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
               }}
               theme={document.body.classList.contains('dark') ? 'vs-dark' : 'vs'}
             />
-            {jsonEditorError && (
-              <Text color="red" mt="2" size="1">
-                {jsonEditorError}
-              </Text>
-            )}
           </Box>
+          {jsonEditorError && (
+            <Text as="p" color="red" mt="2" size="1" role="alert">
+              {jsonEditorError}
+            </Text>
+          )}
           <Flex gap="2" mt="3" justify="end">
             {!isReadOnly && (
-              <Button
-                size="1"
-                variant="solid"
-                onClick={() => {
-                  if (!jsonEditorRef.current) return
-                  try {
-                    const editorValue = jsonEditorRef.current.getValue()
-                    JSON.parse(editorValue)
-                    setJsonEditorError(null)
-                    // FIXME: save the updates to DB
-                    setIsJsonViewerOpen(false)
-                  } catch (e: any) {
-                    setJsonEditorError('Invalid JSON: ' + e.message)
-                  }
-                }}
-              >
-                Save
+              <Button size="1" variant="solid" onClick={handleUpdateJson}>
+                Update cell
               </Button>
             )}
             <Dialog.Close>
