@@ -25,6 +25,7 @@ import { Skeleton, Pagination } from '../ui'
 import { TableFilter, QueryExecutionResult } from '../../types/tabs'
 import { exportToCSV, exportToJSON } from '../../utils/exportData'
 import { shiftCellKeys, shiftRowKeys, shiftRowSet } from '../../utils/rowIndexes'
+import { cellText, parseCellText } from '../../utils/cellValue'
 import { plural } from '../../utils/plural'
 import { shortTableName } from '../../lib/chat/tables'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -74,10 +75,12 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const [sortConfig, setSortConfig] = useState<{ column: string; direction: 'asc' | 'desc' }[]>([])
   const [deletedRows, setDeletedRows] = useState<Set<number>>(new Set())
   const [clonedRows, setClonedRows] = useState<Map<number, any>>(new Map())
+  // New rows sit on top of the ones from the database
+  const [addedRowCount, setAddedRowCount] = useState(0)
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
   const [saveProblem, setSaveProblem] = useState<{ title: string; detail: string } | null>(null)
   const [supportsTransactions, setSupportsTransactions] = useState(false)
-  const [isJsonViewerOpen, setIsJsonViewerOpen] = useState(false)
+  const [viewedCell, setViewedCell] = useState<{ rowIndex: number; column: string } | null>(null)
   const [jsonEditorError, setJsonEditorError] = useState<string | null>(null)
   const [jsonViewerInitialValue, setJsonViewerInitialValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -163,7 +166,16 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedRows, isReadOnly, isConfirmingDelete, result, editedCells, deletedRows, clonedRows])
+  }, [
+    selectedRows,
+    isReadOnly,
+    isConfirmingDelete,
+    result,
+    editedCells,
+    deletedRows,
+    clonedRows,
+    addedRowCount
+  ])
 
   // Check if connection is read-only and supports transactions
   useEffect(() => {
@@ -215,6 +227,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       setEditedCells(new Map())
       setDeletedRows(new Set())
       setClonedRows(new Map())
+      setAddedRowCount(0)
       const startTime = Date.now()
 
       const sessionId = uuidv4()
@@ -349,11 +362,15 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     })
   }
 
+  const isNewRow = (rowIndex: number) => rowIndex < addedRowCount || clonedRows.has(rowIndex)
+
   const handleCellEdit = (rowIndex: number, column: string, value: any) => {
     const key = `${rowIndex}-${column}`
     const originalValue = result?.data?.[rowIndex]?.[column]
 
-    if (value === originalValue) {
+    const isUnchanged = value === originalValue || value === cellText(originalValue)
+
+    if (isUnchanged && !isNewRow(rowIndex)) {
       // Remove from edited cells if value is reverted to original
       const newEdited = new Map(editedCells)
       newEdited.delete(key)
@@ -377,11 +394,11 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
   const updateCount = new Set(
     [...editedCells.keys()]
       .map((key) => parseInt(key.split('-')[0]))
-      .filter((index) => !clonedRows.has(index))
+      .filter((index) => !isNewRow(index))
   ).size
-  const changeCount = updateCount + deletedRows.size + clonedRows.size
+  const changeCount = updateCount + deletedRows.size + clonedRows.size + addedRowCount
   // Rows that were only added here have nothing to delete in the database
-  const deleteCount = [...deletedRows].filter((index) => index < (result?.data?.length ?? 0)).length
+  const deleteCount = [...deletedRows].filter((index) => !isNewRow(index)).length
 
   const handleApplyChanges = async (isDeleteConfirmed = false) => {
     if (editedCells.size === 0 && deletedRows.size === 0 && clonedRows.size === 0) return
@@ -398,7 +415,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       if (primaryKeys.length === 0 && (editedCells.size > 0 || deletedRows.size > 0)) {
         const hasOnlyInserts = Array.from(editedCells.keys()).every((key) => {
           const rowIndex = parseInt(key.split('-')[0])
-          return clonedRows.has(rowIndex) || rowIndex === 0
+          return isNewRow(rowIndex)
         })
 
         if (!hasOnlyInserts || deleteCount > 0) {
@@ -429,7 +446,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       // Add delete operations
       for (const rowIndex of deletedRows) {
         const row = result?.data?.[rowIndex]
-        if (row && primaryKeys.length > 0) {
+        if (row && !isNewRow(rowIndex) && primaryKeys.length > 0) {
           const primaryKeyValues: Record<string, any> = {}
           primaryKeys.forEach((pk) => {
             primaryKeyValues[pk] = row[pk]
@@ -452,7 +469,9 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
         if (!changesByRow.has(index)) {
           changesByRow.set(index, {})
         }
-        changesByRow.get(index)![column] = value
+        const original = (clonedRows.get(index) ?? result?.data?.[index])?.[column]
+        changesByRow.get(index)![column] =
+          typeof value === 'string' ? parseCellText(value, original) : value
       })
 
       // Add insert and update operations
@@ -460,15 +479,9 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
         // Skip if row is marked for deletion
         if (deletedRows.has(rowIndex)) continue
 
-        const originalRow = result?.data?.[rowIndex] || clonedRows.get(rowIndex)
+        const originalRow = result?.data?.[rowIndex]
 
-        // Check if this is a new row (including cloned rows)
-        const isNewRow =
-          clonedRows.has(rowIndex) ||
-          (Object.keys(changes).length === columns.length &&
-            columns.every((col) => editedCells.has(`${rowIndex}-${col.name}`)))
-
-        if (isNewRow) {
+        if (isNewRow(rowIndex)) {
           operations.push({
             type: 'insert',
             table: tableName,
@@ -499,6 +512,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
         setEditedCells(new Map())
         setDeletedRows(new Set())
         setClonedRows(new Map())
+        setAddedRowCount(0)
 
         // Add a small delay for ClickHouse to ensure data consistency
         // ClickHouse might have eventual consistency issues where data isn't immediately visible
@@ -550,6 +564,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     setDeletedRows(shiftRowSet)
     setClonedRows(shiftRowKeys)
     setSelectedRows(shiftRowSet)
+    setAddedRowCount((count) => count + 1)
 
     // Mark all cells in the new row as edited
     columns.forEach((col) => {
@@ -637,24 +652,21 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
       const isEdited = editedCells.has(key)
       const displayValue = isEdited ? editedCells.get(key) : value
 
-      const isJsonObject =
-        typeof displayValue === 'object' && displayValue !== null && !Array.isArray(displayValue)
+      const isObject = typeof displayValue === 'object' && displayValue !== null
+      // An edited value is text, so the original decides whether the cell holds JSON
+      const opensViewer =
+        typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value) &&
+        !(value instanceof Uint8Array)
 
       if (isEditing) {
         return (
           <TextField.Root
             ref={inputRef}
             size="1"
-            value={isJsonObject ? JSON.stringify(displayValue, null, 2) : (displayValue ?? '')}
-            onChange={(e) => {
-              let newValue: string | object = e.target.value
-              try {
-                newValue = JSON.parse(e.target.value)
-              } catch {
-                // Not valid JSON, keep as string.
-              }
-              handleCellEdit(rowIndex, column, newValue)
-            }}
+            value={cellText(displayValue)}
+            onChange={(e) => handleCellEdit(rowIndex, column, e.target.value)}
             onBlur={handleEndEdit}
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleEndEdit()
@@ -670,8 +682,8 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
 
       // Display mode for both read-only and normal view
       const renderContent = () => {
-        if (isJsonObject) {
-          const jsonString = JSON.stringify(displayValue)
+        if (isObject || opensViewer) {
+          const jsonString = cellText(displayValue)
           return (
             <Text size="1" color="gray" style={{ fontFamily: 'var(--code-font-family)' }}>
               {jsonString.length > 50 ? `${jsonString.substring(0, 50)}...` : jsonString}
@@ -692,12 +704,12 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
         <Box
           onDoubleClick={() => !isReadOnly && handleStartEdit(rowIndex, column)}
           onClick={() => {
-            if (isJsonObject) {
-              handleOpenJsonViewer(displayValue)
+            if (opensViewer) {
+              handleOpenJsonViewer(rowIndex, column, displayValue)
             }
           }}
           style={{
-            cursor: isJsonObject ? 'pointer' : isReadOnly ? 'default' : 'text',
+            cursor: opensViewer ? 'pointer' : isReadOnly ? 'default' : 'text',
             padding: '2px',
             borderRadius: '2px',
             backgroundColor: isEdited ? 'var(--accent-a5)' : 'transparent',
@@ -819,10 +831,26 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
     )
   }
 
-  const handleOpenJsonViewer = (value: any) => {
-    setJsonViewerInitialValue(JSON.stringify(value, null, 2))
+  const handleOpenJsonViewer = (rowIndex: number, column: string, value: any) => {
+    setJsonViewerInitialValue(typeof value === 'string' ? value : JSON.stringify(value, null, 2))
     setJsonEditorError(null)
-    setIsJsonViewerOpen(true)
+    setViewedCell({ rowIndex, column })
+  }
+
+  // Like any other edit, the change is saved with Apply Changes
+  const handleUpdateJson = () => {
+    if (!jsonEditorRef.current || !viewedCell) return
+    const text = jsonEditorRef.current.getValue()
+    try {
+      JSON.parse(text)
+    } catch (error) {
+      setJsonEditorError(`Invalid JSON: ${error instanceof Error ? error.message : error}`)
+      return
+    }
+    if (text !== jsonViewerInitialValue) {
+      handleCellEdit(viewedCell.rowIndex, viewedCell.column, text)
+    }
+    setViewedCell(null)
   }
 
   return (
@@ -1178,7 +1206,7 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
         This can&apos;t be undone. Type the table name to confirm.
         {changeCount > deletedRows.size && ' Your other changes are saved at the same time.'}
       </ConfirmDialog>
-      <Dialog.Root open={isJsonViewerOpen} onOpenChange={setIsJsonViewerOpen}>
+      <Dialog.Root open={viewedCell !== null} onOpenChange={() => setViewedCell(null)}>
         <Dialog.Content style={{ maxWidth: 600 }}>
           <Dialog.Title>
             <Text size="1">JSON</Text>
@@ -1217,31 +1245,16 @@ export function TableView({ connectionId, database, tableName, onFiltersChange }
               }}
               theme={document.body.classList.contains('dark') ? 'vs-dark' : 'vs'}
             />
-            {jsonEditorError && (
-              <Text color="red" mt="2" size="1">
-                {jsonEditorError}
-              </Text>
-            )}
           </Box>
+          {jsonEditorError && (
+            <Text as="p" color="red" mt="2" size="1" role="alert">
+              {jsonEditorError}
+            </Text>
+          )}
           <Flex gap="2" mt="3" justify="end">
             {!isReadOnly && (
-              <Button
-                size="1"
-                variant="solid"
-                onClick={() => {
-                  if (!jsonEditorRef.current) return
-                  try {
-                    const editorValue = jsonEditorRef.current.getValue()
-                    JSON.parse(editorValue)
-                    setJsonEditorError(null)
-                    // FIXME: save the updates to DB
-                    setIsJsonViewerOpen(false)
-                  } catch (e: any) {
-                    setJsonEditorError('Invalid JSON: ' + e.message)
-                  }
-                }}
-              >
-                Save
+              <Button size="1" variant="solid" onClick={handleUpdateJson}>
+                Update cell
               </Button>
             )}
             <Dialog.Close>

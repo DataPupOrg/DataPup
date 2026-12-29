@@ -1,4 +1,4 @@
-import { BaseDatabaseManager } from './base'
+import { BaseDatabaseManager, filledIn, parseJson } from './base'
 import { errorMessage } from './errors'
 import { QueryQueue } from './queryQueue'
 import {
@@ -42,6 +42,15 @@ interface PostgreSQLConnection {
   queue: QueryQueue
 }
 
+// Date, timestamp, interval, point and circle types. As JavaScript values they lose
+// precision or shift with the time zone, so they are kept as the server wrote them.
+const TEXT_TYPES = new Set([1082, 1114, 1184, 1186, 600, 718])
+
+const JSON_TYPES = new Set([114, 3802])
+
+const LOST_CONNECTION =
+  'The server closed the connection. Disconnect, then open the connection again.'
+
 class PostgreSQLManager extends BaseDatabaseManager {
   protected connections: Map<string, PostgreSQLConnection> = new Map()
 
@@ -56,7 +65,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
       }
 
       // Import Client from pg dynamically
-      const { Client } = await import('pg')
+      const { Client, types } = await import('pg')
 
       // Create PostgreSQL client configuration
       const clientConfig = {
@@ -67,10 +76,23 @@ class PostgreSQLManager extends BaseDatabaseManager {
         password: config.password,
         ssl: (config.ssl || config.secure) && { rejectUnauthorized: !config.allowSelfSigned },
         connectionTimeoutMillis: config.timeout || 30000,
-        query_timeout: 300000 // 5 minutes query timeout
+        query_timeout: 300000, // 5 minutes query timeout
+        types: {
+          getTypeParser: (oid: number, format?: any): any => {
+            if (TEXT_TYPES.has(oid)) return String
+            return JSON_TYPES.has(oid) ? parseJson : types.getTypeParser(oid, format)
+          }
+        }
       }
 
       const client = new Client(clientConfig)
+
+      // Without a listener, a connection that drops while idle is an uncaught exception
+      client.on('error', (error) => {
+        console.error('PostgreSQL connection lost:', error.message)
+        const lost = this.connections.get(connectionId)
+        if (lost) lost.isConnected = false
+      })
 
       // Connect to PostgreSQL
       await client.connect()
@@ -100,6 +122,9 @@ class PostgreSQLManager extends BaseDatabaseManager {
         lastUsed: new Date(),
         queue: new QueryQueue(async () => {
           const canceller = new Client(clientConfig)
+          canceller.on('error', (error) =>
+            console.error('PostgreSQL cancel failed:', error.message)
+          )
           await canceller.connect()
           try {
             await canceller.query('SELECT pg_cancel_backend($1)', [(client as any).processID])
@@ -145,6 +170,10 @@ class PostgreSQLManager extends BaseDatabaseManager {
     return { success: true, message: 'Disconnected from PostgreSQL' }
   }
 
+  isConnected(connectionId: string): boolean {
+    return this.connections.get(connectionId)?.isConnected ?? false
+  }
+
   getCapabilities(): DatabaseCapabilities {
     return {
       supportsTransactions: true,
@@ -188,6 +217,9 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (value instanceof Date) {
       return `'${value.toISOString()}'`
     }
+    if (value instanceof Uint8Array) {
+      return `'\\x${Buffer.from(value).toString('hex')}'`
+    }
     if (typeof value === 'object') {
       return this.quoteString(JSON.stringify(value))
     }
@@ -219,8 +251,11 @@ class PostgreSQLManager extends BaseDatabaseManager {
     queryId?: string
   ): Promise<QueryResult> {
     const connection = this.connections.get(connectionId)
-    if (!connection || !connection.isConnected) {
+    if (!connection) {
       throw new Error('No active PostgreSQL connection')
+    }
+    if (!connection.isConnected) {
+      return { success: false, error: LOST_CONNECTION, message: LOST_CONNECTION, data: [] }
     }
 
     // Validate read-only connections
@@ -342,7 +377,13 @@ class PostgreSQLManager extends BaseDatabaseManager {
          column_name,
          data_type,
          is_nullable,
-         column_default
+         column_default,
+         EXISTS (
+           SELECT 1 FROM pg_index i
+           JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+           WHERE i.indrelid = to_regclass(${this.quoteString(this.qualifyTable(tableName))})
+             AND i.indisprimary AND a.attname = column_name
+         ) AS is_primary_key
        FROM information_schema.columns
        WHERE table_name = ${this.quoteString(actualTableName)}
        AND table_schema = ${this.quoteString(schemaName)}
@@ -354,7 +395,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
         name: row.column_name,
         type: row.data_type,
         nullable: row.is_nullable === 'YES',
-        default: row.column_default
+        default: row.column_default,
+        isPrimaryKey: row.is_primary_key
       }))
 
       return {
@@ -537,7 +579,7 @@ class PostgreSQLManager extends BaseDatabaseManager {
         return `${escapedColumn} ${operator} ${this.escapeValue(value)}`
       case 'LIKE':
       case 'NOT LIKE':
-        return `${escapedColumn} ${operator} ${this.escapeValue(value)}`
+        return `CAST(${escapedColumn} AS TEXT) ${operator} ${this.escapeValue(`%${value}%`)}`
       case 'IN':
       case 'NOT IN':
         if (Array.isArray(value)) {
@@ -569,20 +611,20 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (!connection || !connection.isConnected) {
       return {
         success: false,
-        message: 'Not connected to PostgreSQL',
-        error: 'No active connection'
+        message: LOST_CONNECTION,
+        error: LOST_CONNECTION
       }
     }
 
     const qualifiedTable = this.qualifyTable(table)
 
-    const columns = Object.keys(data)
-    const values = Object.values(data)
+    const entries = filledIn(data)
+    const columns = entries.map(([col]) => this.escapeIdentifier(col)).join(', ')
+    const values = entries.map(([, val]) => this.escapeValue(val)).join(', ')
 
-    const escapedColumns = columns.map((col) => this.escapeIdentifier(col)).join(', ')
-    const escapedValues = values.map((val) => this.escapeValue(val)).join(', ')
-
-    const sql = `INSERT INTO ${qualifiedTable} (${escapedColumns}) VALUES (${escapedValues})`
+    const sql = entries.length
+      ? `INSERT INTO ${qualifiedTable} (${columns}) VALUES (${values})`
+      : `INSERT INTO ${qualifiedTable} DEFAULT VALUES`
 
     const result = await this.query(connectionId, sql)
     return result as InsertResult
@@ -599,8 +641,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (!connection || !connection.isConnected) {
       return {
         success: false,
-        message: 'Not connected to PostgreSQL',
-        error: 'No active connection',
+        message: LOST_CONNECTION,
+        error: LOST_CONNECTION,
         affectedRows: 0
       }
     }
@@ -631,8 +673,8 @@ class PostgreSQLManager extends BaseDatabaseManager {
     if (!connection || !connection.isConnected) {
       return {
         success: false,
-        message: 'Not connected to PostgreSQL',
-        error: 'No active connection',
+        message: LOST_CONNECTION,
+        error: LOST_CONNECTION,
         affectedRows: 0
       }
     }

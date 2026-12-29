@@ -20,6 +20,7 @@ Hosts, ports, database names and usernames are not encrypted. The files are in t
 ## Connections
 
 - With a secure connection, DataPup checks the server's certificate and host name. You can turn this check off for a single connection, for example for a self-signed certificate. The traffic is then still encrypted, but someone who controls the network could pose as the server.
+- MySQL 8 logins without TLS need a public key from the server. DataPup only accepts that key from a server on your own computer, because someone on the network could swap it. Use a secure connection for other servers.
 - Read-only connections are enforced by the database server as well as by the app.
 
 ## App window

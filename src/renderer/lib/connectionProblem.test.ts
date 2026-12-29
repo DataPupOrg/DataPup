@@ -25,6 +25,7 @@ describe('describeConnectionProblem', () => {
       "Hostname/IP does not match certificate's altnames",
       "I can't verify the certificate of db.internal"
     ],
+    ["authentication needs the server's RSA public key", 'This server needs a secure connection'],
     ['The server does not support SSL connections', 'The secure connection failed'],
     ['password authentication failed for user "pup"', "PostgreSQL didn't accept the login"],
     ["Access denied for user 'pup'@'localhost'", "PostgreSQL didn't accept the login"],
