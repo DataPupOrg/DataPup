@@ -12,6 +12,7 @@ import {
   BulkOperation,
   BulkOperationResult,
   TableQueryOptions,
+  OnRows,
   TableFilter,
   DatabasesResult,
   TablesResult,
@@ -172,6 +173,36 @@ export abstract class BaseDatabaseManager implements DatabaseManagerInterface {
     }
 
     return this.query(connectionId, sql, sessionId)
+  }
+
+  /** The SELECT behind queryTable. */
+  protected abstract tableSelect(connectionId: string, options: TableQueryOptions): string
+
+  protected abstract streamRows(
+    connectionId: string,
+    sql: string,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void>
+
+  async streamTable(
+    connectionId: string,
+    options: TableQueryOptions,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void> {
+    await this.streamRows(connectionId, this.tableSelect(connectionId, options), onRows, queryId)
+  }
+
+  async streamQuery(
+    connectionId: string,
+    sql: string,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void> {
+    const error = this.readOnlyError(sql)
+    if (error) throw new Error(error)
+    await this.streamRows(connectionId, sql, onRows, queryId)
   }
 
   protected buildWhereClause(filter: TableFilter): string {

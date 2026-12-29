@@ -182,6 +182,11 @@ export interface TableQueryOptions {
   skipTotal?: boolean
 }
 
+/** Rows read at a time by an export. */
+export const BATCH_SIZE = 1000
+
+export type OnRows = (rows: Record<string, any>[]) => Promise<void>
+
 export interface DatabaseManagerInterface {
   // Connection management
   connect(config: DatabaseConfig, connectionId: string): Promise<ConnectionResult>
@@ -200,6 +205,16 @@ export interface DatabaseManagerInterface {
     options: TableQueryOptions,
     sessionId?: string
   ): Promise<QueryResult>
+
+  // Reads every row in batches, without holding them all in memory. They reject when the
+  // read fails or onRows does, and cancelQuery stops them by queryId.
+  streamTable(
+    connectionId: string,
+    options: TableQueryOptions,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void>
+  streamQuery(connectionId: string, sql: string, onRows: OnRows, queryId: string): Promise<void>
 
   // CRUD operations
   insertRow(

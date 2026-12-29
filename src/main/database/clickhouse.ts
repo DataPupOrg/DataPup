@@ -1,6 +1,7 @@
 import { Agent } from 'https'
 import { BaseDatabaseManager } from './base'
 import { errorMessage } from './errors'
+import { parseExact } from './exactJson'
 import {
   DatabaseConfig,
   ConnectionResult,
@@ -16,7 +17,8 @@ import {
   TablesResult,
   TableColumnsResult,
   TableSchemaResult,
-  OverviewQueries
+  OverviewQueries,
+  OnRows
 } from './interface'
 
 interface ClickHouseConfig {
@@ -64,6 +66,7 @@ class ClickHouseManager extends BaseDatabaseManager {
         database: config.database || undefined,
         request_timeout: config.timeout || 30000,
         keep_alive: { enabled: true },
+        json: { parse: parseExact, stringify: JSON.stringify },
         http_agent:
           config.secure && config.allowSelfSigned
             ? new Agent({ keepAlive: true, rejectUnauthorized: false })
@@ -295,12 +298,64 @@ class ClickHouseManager extends BaseDatabaseManager {
     options: TableQueryOptions,
     sessionId?: string
   ): Promise<QueryResult> {
-    // ClickHouse-specific implementation
-    const { database, table, filters, orderBy, limit, offset, skipTotal } = options
+    const { limit, offset, skipTotal } = options
 
-    const qualifiedTable = this.qualifyTable(table, database)
+    const result = await this.query(
+      connectionId,
+      this.tableSelect(connectionId, options),
+      sessionId
+    )
 
-    let baseQuery = `FROM ${qualifiedTable}`
+    // If successful and we have pagination, get the total count
+    if (result.success && !skipTotal && (limit || offset)) {
+      try {
+        const countSql = `SELECT count() as total ${this.tableSource(options)}`
+        const countResult = await this.query(connectionId, countSql)
+
+        if (countResult.success && countResult.data && countResult.data[0]) {
+          result.totalRows = Number(countResult.data[0].total)
+          result.hasMore = (offset || 0) + (result.data?.length || 0) < result.totalRows
+        }
+      } catch (error) {
+        // If count fails, continue without it
+        console.warn('Failed to get total count:', error)
+      }
+    }
+
+    return result
+  }
+
+  protected async streamRows(
+    connectionId: string,
+    sql: string,
+    onRows: OnRows,
+    queryId: string
+  ): Promise<void> {
+    const connection = this.connections.get(connectionId)
+    if (!connection?.isConnected) throw new Error('Not connected to ClickHouse')
+
+    const abortController = new AbortController()
+    this.activeQueries.set(queryId, abortController)
+    try {
+      const result = await connection.client.query({
+        query: sql,
+        format: 'JSONEachRow',
+        query_id: queryId,
+        abort_signal: abortController.signal,
+        clickhouse_settings: this.isReadOnly(connectionId) ? { readonly: '2' } : undefined
+      })
+      for await (const rows of result.stream()) {
+        await onRows(rows.map((row: any) => row.json()))
+      }
+    } finally {
+      // Frees the server when the export stops early
+      abortController.abort()
+      this.activeQueries.delete(queryId)
+    }
+  }
+
+  private tableSource({ database, table, filters }: TableQueryOptions): string {
+    let baseQuery = `FROM ${this.qualifyTable(table, database)}`
 
     // Add WHERE clause if filters exist
     if (filters && filters.length > 0) {
@@ -312,8 +367,12 @@ class ClickHouseManager extends BaseDatabaseManager {
       }
     }
 
-    // Build the main SELECT query
-    let sql = `SELECT * ${baseQuery}`
+    return baseQuery
+  }
+
+  protected tableSelect(_connectionId: string, options: TableQueryOptions): string {
+    const { orderBy, limit, offset } = options
+    let sql = `SELECT * ${this.tableSource(options)}`
 
     // Add ORDER BY clause
     if (orderBy && orderBy.length > 0) {
@@ -331,26 +390,7 @@ class ClickHouseManager extends BaseDatabaseManager {
       sql += ` OFFSET ${offset}`
     }
 
-    // Execute the main query
-    const result = await this.query(connectionId, sql, sessionId)
-
-    // If successful and we have pagination, get the total count
-    if (result.success && !skipTotal && (limit || offset)) {
-      try {
-        const countSql = `SELECT count() as total ${baseQuery}`
-        const countResult = await this.query(connectionId, countSql)
-
-        if (countResult.success && countResult.data && countResult.data[0]) {
-          result.totalRows = Number(countResult.data[0].total)
-          result.hasMore = (offset || 0) + (result.data?.length || 0) < result.totalRows
-        }
-      } catch (error) {
-        // If count fails, continue without it
-        console.warn('Failed to get total count:', error)
-      }
-    }
-
-    return result
+    return sql
   }
 
   private buildClickHouseWhereClause(filter: TableFilter): string {

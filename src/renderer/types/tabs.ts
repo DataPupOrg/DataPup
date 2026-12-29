@@ -55,4 +55,6 @@ export interface QueryExecutionResult {
   /** Set when the user cancelled the query. */
   cancelled?: { sql: string }
   hasMore?: boolean // Indicates if there are more rows beyond current result set
+  /** The query as written, when a limit was added to it and there may be more rows. */
+  unlimitedSql?: string
 }

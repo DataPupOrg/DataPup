@@ -44,6 +44,16 @@ export class DuckDBManager extends FileDatabaseManager<DuckDBClient> {
     return { rows, affectedRows: reader.rowsChanged }
   }
 
+  protected async *readBatches({ connection }: DuckDBClient, sql: string) {
+    const result = await connection.stream(sql)
+    try {
+      yield* result.yieldRowObjectJson()
+    } finally {
+      // The connection refuses other queries while a result is open
+      result.closeSync()
+    }
+  }
+
   async getDatabases(
     connectionId: string
   ): Promise<{ success: boolean; databases?: string[]; message: string }> {

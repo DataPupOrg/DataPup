@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { SecureStorage, DatabaseConnection } from './secureStorage'
 import { DatabaseManager } from './database/manager'
 import { DatabaseConfig, TableQueryOptions } from './database/interface'
+import { handleExports } from './exports'
 import { LangChainAgent } from './llm/langchainAgent'
 import { applyAppName } from './branding'
 import { restrictNavigation, restrictPermissions } from './navigation'
@@ -235,6 +236,8 @@ ipcMain.handle(
     }
   }
 )
+
+handleExports(databaseManager)
 
 ipcMain.handle('db:cancelQuery', async (_, connectionId: string, queryId: string) => {
   try {

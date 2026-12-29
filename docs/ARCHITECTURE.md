@@ -31,6 +31,7 @@ data-pup/
 │   │   │   ├── queryReview.ts    # Checks the SQL in an answer
 │   │   │   └── tools/            # Lookups the model can make
 │   │   ├── updates.ts  # Looks for a newer release on GitHub
+│   │   ├── exports.ts    # Saves whole tables and queries to a file
 │   │   └── utils/      # Utilities (logger, etc.)
 │   ├── preload/        # Preload scripts for IPC
 │   └── renderer/       # React application
