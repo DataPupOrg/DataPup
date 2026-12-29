@@ -5,6 +5,7 @@ import { AIAssistant } from '../AIAssistant'
 import { LeftSidebar } from '../LeftSidebar'
 import { QueryWorkspace } from '../QueryWorkspace/QueryWorkspace'
 import { ThemeSwitcher } from '../ThemeSwitcher'
+import { UpdateButton } from '../UpdateNotice'
 import { ChatProvider } from '../../contexts/ChatContext'
 import { useState, useEffect, useRef } from 'react'
 import type { QueryExecutionResult } from '../../types/tabs'
@@ -117,6 +118,7 @@ export function ActiveConnectionLayout({
                 Open chat
               </Button>
             )}
+            <UpdateButton />
             <ThemeSwitcher size="1" />
             <Button size="1" variant="soft" color="red" onClick={onDisconnect}>
               Disconnect

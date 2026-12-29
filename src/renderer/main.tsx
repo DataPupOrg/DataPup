@@ -5,13 +5,16 @@ import '@fontsource-variable/figtree'
 import '@fontsource-variable/jetbrains-mono'
 import { ThemeProvider } from './lib/theme/ThemeProvider'
 import './lib/monaco'
+import { UpdateProvider } from './contexts/UpdateContext'
 import App from './App'
 import './index.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ThemeProvider>
-      <App />
+      <UpdateProvider>
+        <App />
+      </UpdateProvider>
     </ThemeProvider>
   </React.StrictMode>
 )

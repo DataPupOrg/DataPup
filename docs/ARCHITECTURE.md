@@ -30,6 +30,7 @@ data-pup/
 │   │   │   ├── history.ts        # Earlier turns that go with a question
 │   │   │   ├── queryReview.ts    # Checks the SQL in an answer
 │   │   │   └── tools/            # Lookups the model can make
+│   │   ├── updates.ts  # Looks for a newer release on GitHub
 │   │   ├── exports.ts    # Saves whole tables and queries to a file
 │   │   └── utils/      # Utilities (logger, etc.)
 │   ├── preload/        # Preload scripts for IPC
@@ -44,6 +45,7 @@ data-pup/
 │       │   ├── QueryWorkspace/     # Query workspace container
 │       │   ├── TableView/          # Results table view
 │       │   ├── ThemeSwitcher/      # Theme selection
+│       │   ├── UpdateNotice/       # Update notice and version menu
 │       │   └── ui/                 # Reusable UI components
 │       ├── hooks/      # Custom React hooks
 │       ├── lib/        # Libraries and utilities

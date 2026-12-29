@@ -207,6 +207,41 @@ describe('packaged app', () => {
     await page.getByText('Counted by claude-haiku-5-5.').waitFor()
   })
 
+  it('tells the user about a newer version until they hide it', async () => {
+    const page = await start(join(folder, 'update'))
+    await page.getByText('New connection').waitFor()
+    await app!.evaluate(() => {
+      const release = { tag_name: 'v99.0.0', html_url: 'https://example.com/', assets: [] }
+      globalThis.fetch = async () => Response.json(release)
+    })
+    const notice = page.getByText('DataPup 99.0.0 is out')
+
+    await page.reload()
+    await notice.waitFor()
+    await page.getByRole('button', { name: 'Hide until the next version' }).click()
+    await notice.waitFor({ state: 'detached' })
+
+    // The check after a reload finds the same version, which stays hidden.
+    await page.reload()
+    await page.getByText(`DataPup ${packageJson.version}`).waitFor()
+    await page.waitForTimeout(1000)
+    expect(await notice.count()).toBe(0)
+
+    const checkNow = async () => {
+      await page.getByRole('button', { name: `DataPup ${packageJson.version}` }).click()
+      await page.getByRole('menuitem', { name: 'Check for updates now' }).click()
+    }
+
+    await checkNow()
+    await notice.waitFor()
+
+    await app!.evaluate(() => {
+      globalThis.fetch = async () => new Response('', { status: 503 })
+    })
+    await checkNow()
+    await page.getByText("I couldn't check for updates").waitFor()
+  })
+
   // Replaces the DataPup keychain entry and leaves a prompt open, so it only runs in CI.
   it.runIf(process.platform === 'darwin' && process.env.CI)(
     'stays usable while macOS asks for access to the keychain',

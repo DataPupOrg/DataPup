@@ -9,6 +9,7 @@ import { LangChainAgent } from './llm/langchainAgent'
 import { listModels } from './llm/modelList'
 import { applyAppName } from './branding'
 import { restrictNavigation, restrictPermissions } from './navigation'
+import { findUpdate } from './updates'
 import QueryHistoryService from './services/QueryHistoryService'
 import type { AIProvider } from '../renderer/lib/chat/models'
 
@@ -530,6 +531,18 @@ ipcMain.handle('query-history:statistics', async (_, connectionId?: string) => {
   } catch (error) {
     console.error('Error getting query statistics:', error)
     return { success: false, stats: null }
+  }
+})
+
+// IPC handlers for updates
+ipcMain.handle('updates:getVersion', () => app.getVersion())
+
+ipcMain.handle('updates:find', async () => {
+  try {
+    return { success: true, update: await findUpdate() }
+  } catch (error) {
+    console.error('Error checking for updates:', error)
+    return { success: false, update: null }
   }
 })
 

@@ -1,3 +1,4 @@
+import type { Update } from '../../shared/updates'
 import type { ExportRequest, ExportResult } from '../../shared/exports'
 import type { TakeawayRequest, TakeawayResponse } from '../../shared/takeaway'
 import type { AIModelDescriptor, AIProvider } from '../lib/chat/models'
@@ -164,6 +165,10 @@ declare global {
         hasKeychain: () => Promise<boolean>
         set: (key: string, value: string) => Promise<{ success: boolean }>
         delete: (key: string) => Promise<{ success: boolean }>
+      }
+      updates: {
+        getVersion: () => Promise<string>
+        find: () => Promise<{ success: boolean; update: Update | null }>
       }
       queryHistory: {
         get: (filter?: {
