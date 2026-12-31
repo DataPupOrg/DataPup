@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AIMessage, AIMessageChunk, type BaseMessage } from '@langchain/core/messages'
 import { ChatGenerationChunk } from '@langchain/core/outputs'
 import { FakeStreamingChatModel } from '@langchain/core/utils/testing'
@@ -175,6 +175,48 @@ describe('TrustedRouter', () => {
         }
       })
     )
+  })
+})
+
+describe('AI API (aiapi.network)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('gets its own key, address and headers, and nothing meant for OpenAI', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'openai-key')
+    vi.stubEnv('OPENAI_ORG_ID', 'org-other')
+    vi.stubEnv('OPENAI_ORGANIZATION', 'org-other')
+    vi.stubEnv('OPENAI_PROJECT_ID', 'proj-other')
+    vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Other-Secret: other\nAuthorization: Bearer other')
+    const send = vi.fn(async (..._request: Parameters<typeof fetch>) =>
+      Response.json({ choices: [{ message: { role: 'assistant', content: 'Hi.' } }] })
+    )
+    vi.stubGlobal('fetch', send)
+    replies = ['Hi.']
+    agent = new LangChainAgent(
+      database as unknown as DatabaseManager,
+      { get: (name: string) => `saved ${name}` } as unknown as SecureStorage
+    )
+    await ask({ provider: 'aiapi-network' })
+    expect(model.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        apiKey: 'saved ai-api-key-aiapi-network',
+        model: 'deepseek-v4.1-flash'
+      })
+    )
+
+    const { ChatOpenAI } =
+      await vi.importActual<typeof import('@langchain/openai')>('@langchain/openai')
+    await new ChatOpenAI(model.create.mock.lastCall![0]).invoke('Hi')
+    const [url, init] = send.mock.lastCall!
+    expect(url).toBe('https://api.aiapi.network/v1/chat/completions')
+    expect(init?.headers).toEqual({
+      Authorization: 'Bearer saved ai-api-key-aiapi-network',
+      'Content-Type': 'application/json',
+      'X-Title': 'DataPup'
+    })
   })
 })
 

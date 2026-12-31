@@ -1,4 +1,5 @@
-export type AIProvider = 'openai' | 'claude' | 'gemini' | 'openrouter' | 'trustedrouter'
+export type AIProvider =
+  'openai' | 'claude' | 'gemini' | 'openrouter' | 'trustedrouter' | 'aiapi-network'
 
 export type AIProviderCatalog = {
   id: AIProvider
@@ -127,6 +128,15 @@ export const aiProviderCatalog: AIProviderCatalog[] = [
         label: 'Google: Gemini 3.8 Flash',
         contextLength: 1048576
       }
+    ]
+  },
+  {
+    id: 'aiapi-network',
+    label: 'AI API (aiapi.network)',
+    models: [
+      { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', default: true },
+      { id: 'glm-5.3-flash', label: 'GLM 5.3 Flash' },
+      { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' }
     ]
   }
 ]
