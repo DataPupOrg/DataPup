@@ -139,6 +139,26 @@ export class LangChainAgent {
             }
           } as any
         })
+      case 'aiapi-network':
+        return new ChatOpenAI({
+          apiKey,
+          model,
+          maxRetries: MAX_RETRIES,
+          configuration: {
+            baseURL: 'https://api.aiapi.network/v1',
+            // The client also adds headers from OPENAI_ORG_ID, OPENAI_PROJECT_ID and
+            // OPENAI_CUSTOM_HEADERS. Those are for OpenAI, so only these three are sent.
+            fetch: (url, init) =>
+              fetch(url, {
+                ...init,
+                headers: {
+                  Authorization: `Bearer ${apiKey}`,
+                  'Content-Type': 'application/json',
+                  'X-Title': 'DataPup'
+                }
+              })
+          }
+        })
       case 'claude':
         return new ChatAnthropic({
           apiKey,

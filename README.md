@@ -40,7 +40,7 @@ The quickest thing to try is a local file: choose **New connection**, pick SQLit
 
 ## AI and your data
 
-The assistant is optional and uses your own API key for OpenAI, Claude, Gemini, OpenRouter or TrustedRouter. When you ask a question, the provider you chose receives your conversation and the names and types of your tables and columns.
+The assistant is optional and uses your own API key for OpenAI, Claude, Gemini, OpenRouter, TrustedRouter or AI API (aiapi.network). When you ask a question, the provider you chose receives your conversation and the names and types of your tables and columns.
 
 Row sharing is off by default. If you turn it on under the message box, the provider can also receive sample rows and the first 20 rows of a query you run from the chat.
 
